@@ -1,0 +1,10 @@
+__pycache__/
+.venv/
+.ipynb_checkpoints/
+ph_sensor/
+ph_sensor_smoke/
+ph_sensor_lab.csv
+ph_sensor_challenge.csv
+ph_sensor_model.json
+calibration.json
+*.sqlite3*

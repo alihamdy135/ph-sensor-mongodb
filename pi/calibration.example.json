@@ -1,0 +1,12 @@
+{
+  "calibration_id": "",
+  "protocol_id": "",
+  "temperature_sensor_id": "",
+  "neutral_center": 7.0,
+  "neutral_tolerance": null,
+  "ec_bands": null,
+  "indicator_chart": [],
+  "rgb_dark": [],
+  "rgb_white": [],
+  "minimum_clear": null
+}
