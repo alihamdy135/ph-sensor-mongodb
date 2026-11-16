@@ -87,7 +87,7 @@ python agent.py --once --profile calibration.json | python collect.py ph_sensor_
 
 ## Deploy the dashboard and sync the Pi
 
-The [production dashboard](https://ph-sensor-dashboard.vercel.app/) serves labeled demo readings while its database is unset.
+The [production dashboard](https://ph-sensor-mongodb.vercel.app/) is deployed from the [GitHub repository](https://github.com/alihamdy135/ph-sensor-mongodb). For new deployments, the dashboard serves labeled demo readings until a MongoDB URI is configured.
 
 1. Create a MongoDB Atlas database for this project and connect it to Vercel. The server reads `MONGODB_URI` or the Atlas integration's `MONGODB_ATLAS_URI`. The default database name is `ph_sensor`, configurable via `MONGODB_DB`.
 2. Set distinct, long random `INGEST_TOKEN` and `VIEWER_TOKEN` values in the Vercel Production environment. The Pi uses the ingest token. Enter the viewer token on the dashboard.
@@ -99,7 +99,7 @@ The Pi runs the model locally using Python’s standard library. Only events are
 
 ```bash
 # On the Pi, in the activated pi/ environment and after placing calibrated aliquots:
-export PH_API_URL='https://ph-sensor-dashboard.vercel.app/api/readings'
+export PH_API_URL='https://ph-sensor-mongodb.vercel.app/api/readings'
 read -rs -p 'Ingest token: ' PH_INGEST_TOKEN
 export PH_INGEST_TOKEN
 echo
