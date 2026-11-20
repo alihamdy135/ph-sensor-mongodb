@@ -87,6 +87,8 @@ python agent.py --once --profile calibration.json | python collect.py ph_sensor_
 
 ## Deploy the dashboard and sync the Pi
 
+Visitors can open [Sample prediction](https://ph-sensor-mongodb.vercel.app/simulation) and enter temperature, pH, and indicator RGB without an account. The page uses the fixed-panel simulation model and displays acidity, estimated conductivity, expected indicator color and a compound match.
+
 The [production dashboard](https://ph-sensor-mongodb.vercel.app/) is deployed from the [GitHub repository](https://github.com/alihamdy135/ph-sensor-mongodb). For new deployments, the dashboard serves labeled demo readings until a MongoDB URI is configured.
 
 1. Create a MongoDB Atlas database for this project and connect it to Vercel. The server reads `MONGODB_URI` or the Atlas integration's `MONGODB_ATLAS_URI`. The default database name is `ph_sensor`, configurable via `MONGODB_DB`.

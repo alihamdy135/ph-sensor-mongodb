@@ -1,0 +1,27 @@
+.simulation { max-width: 1040px; }
+.sim-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 0 20px; border-bottom: 1px solid #d8e4e4; }
+.sim-top a { color: #155958; }
+.sim-intro { padding: 38px 0 24px; }
+.sim-intro h1 { margin: 0 0 10px; font-size: clamp(2rem, 6vw, 3.5rem); line-height: 1.08; }
+.sim-intro p, .sim-scope, .sim-supplied, .sim-card > p { color: #4c6366; line-height: 1.55; }
+.sim-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.sim-card { padding: clamp(16px, 4vw, 28px); }
+.sim-card h2 { margin: 0 0 22px; }
+.sim-inputs, .sim-rgb { display: grid; gap: 10px; }
+.sim-inputs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sim-rgb { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sim-card fieldset { margin: 16px 0; padding: 0; border: 0; min-width: 0; }
+.sim-card label, .sim-card legend { display: block; color: #335357; font-size: .9rem; font-weight: 650; }
+.sim-card legend { margin-bottom: 7px; }
+.sim-card input { display: block; width: 100%; margin-top: 5px; padding: 9px; border: 1px solid #9db5b4; border-radius: 7px; color: #1a3538; background: #fff; font: inherit; }
+.sim-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.sim-card button { background: #155958; color: white; border: 1px solid #155958; border-radius: 7px; padding: 9px 12px; font: inherit; cursor: pointer; }
+.sim-card .sim-secondary { color: #155958; background: white; }
+.sim-card button:disabled { cursor: wait; opacity: .65; }
+.sim-card dl { margin: 0; }
+.sim-card dl > div { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 7px; border-bottom: 1px solid #dbe5e4; padding: 10px 0; }
+.sim-card dt { color: #3d585b; }
+.sim-card dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+.sim-swatch { display: inline-block; width: .78em; height: .78em; border-radius: 50%; border: 1px solid #0003; margin-right: 5px; }
+.sim-scope { max-width: 74ch; font-size: .9rem; margin: 20px 0 0; }
+@media (max-width: 700px) { .sim-grid { grid-template-columns: minmax(0, 1fr); } }

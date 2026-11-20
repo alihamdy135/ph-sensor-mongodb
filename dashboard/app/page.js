@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 const metrics = [
@@ -83,6 +84,7 @@ export default function Dashboard() {
   return <main>
     <header className="top">
       <a href="/" className="brand"><span aria-hidden="true" className="mark"><i /></span>PH Sensor</a>
+      <Link href="/simulation" className="mode">Try sample prediction</Link>
       <div className="mode"><i />{data.mode === "demo" ? "Demo data" : data.mode === "live" ? "Live telemetry" : "Connecting"}</div>
     </header>
     <section className="intro">
