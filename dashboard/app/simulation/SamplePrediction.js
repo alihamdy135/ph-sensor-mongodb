@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
-import "./simulation.css";
+import { hexColor, rgbColor } from "../../lib/indicator-color";
+import SiteHeader from "../SiteHeader";
 
 const outputs = [
   ["acidity_class", "Acidity classification"],
@@ -16,13 +16,14 @@ const colors = {
 };
 const example = { temperature_c: "25.231", ph: "6.9601", red: "83", green: "151", blue: "87" };
 
-export default function Simulation() {
+export default function SamplePrediction() {
   const [fields, setFields] = useState(example);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const channels = [fields.red, fields.green, fields.blue];
-  const validColor = channels.every((channel) => channel !== "" && Number(channel) >= 0 && Number(channel) <= 255);
+  const channels = [fields.red, fields.green, fields.blue].map((channel) => channel === "" ? NaN : Number(channel));
+  const color = rgbColor(channels);
+  const hex = color ? hexColor(channels) : null;
 
   function field(key, label, min, max, step) {
     return <label>{label}
@@ -41,8 +42,7 @@ export default function Simulation() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          temperature_c: Number(fields.temperature_c), ph: Number(fields.ph),
-          color_rgb: [Number(fields.red), Number(fields.green), Number(fields.blue)],
+          temperature_c: Number(fields.temperature_c), ph: Number(fields.ph), color_rgb: channels,
         }),
       });
       const body = await response.json();
@@ -55,49 +55,57 @@ export default function Simulation() {
     }
   }
 
-  return <main className="simulation">
-    <header className="sim-top"><Link className="brand" href="/">PH Sensor</Link><Link href="/telemetry">Sensor dashboard</Link></header>
-    <section className="sim-intro">
-      <h1>Sample prediction</h1>
-      <p>Enter temperature, pH and indicator RGB to run the model trained on simulated samples.</p>
+  return <main className="workspace">
+    <SiteHeader active="prediction" />
+    <section className="intro">
+      <div>
+        <p className="eyebrow">Three-input model</p>
+        <h1>Sample prediction</h1>
+        <p>Enter pH, temperature and indicator color to classify a sample.</p>
+      </div>
     </section>
-    <div className="sim-grid">
-      <form className="panel sim-card" onSubmit={run}>
-        <h2>Sample readings</h2>
-        <div className="sim-inputs">
-          {field("temperature_c", "Temperature (°C)", 18, 32, "any")}
+    <div className="prediction-grid">
+      <form className="panel prediction-panel" onSubmit={run}>
+        <h2>Sample inputs</h2>
+        <div className="input-grid">
           {field("ph", "pH", 0, 14, "any")}
+          {field("temperature_c", "Temperature (°C)", 18, 32, "any")}
         </div>
-        <fieldset><legend>
-          {validColor && <span className="sim-swatch" aria-hidden="true" style={{ backgroundColor: `rgb(${channels.join(",")})` }} />}
-          Indicator RGB
-        </legend>
-          <div className="sim-rgb">
+        <fieldset className="color-fields">
+          <legend>Indicator color</legend>
+          <div className="color-control">
+            <input className="color-picker" type="color" aria-label="Choose indicator color" value={hex ?? "#000000"} onChange={(event) => {
+              const chosen = event.target.value;
+              const [red, green, blue] = [1, 3, 5].map((offset) => String(parseInt(chosen.slice(offset, offset + 2), 16)));
+              setFields({ ...fields, red, green, blue });
+            }} />
+            <span className="color-code">{hex?.toUpperCase() ?? "Enter valid RGB values"}</span>
+          </div>
+          <div className="input-grid rgb-grid">
             {field("red", "Red", 0, 255, "any")}
             {field("green", "Green", 0, 255, "any")}
             {field("blue", "Blue", 0, 255, "any")}
           </div>
         </fieldset>
-        <div className="sim-actions">
-          <button disabled={loading}>{loading ? "Predicting…" : "Run prediction"}</button>
-          <button type="button" className="sim-secondary" onClick={() => setFields(example)}>Load example</button>
+        <div className="actions">
+          <button className="button" disabled={loading}>{loading ? "Predicting…" : "Run prediction"}</button>
+          <button type="button" className="button secondary" onClick={() => setFields(example)}>Load example</button>
         </div>
       </form>
-      <section className="panel sim-card" aria-live="polite" aria-busy={loading}>
-        <h2>Simulation output</h2>
-        {error && <p role="alert">{error}</p>}
-        {result ? <>
-          <dl>{outputs.map(([key, title]) => {
-            const label = result.outputs[key].label;
-            return <div key={key}><dt>{title}</dt><dd>
-              {key === "expected_indicator_color" && <span className="sim-swatch" style={{ backgroundColor: colors[label] }} />}
-              {label.replaceAll("_", " ")}
-            </dd></div>;
-          })}</dl>
-          <p className="sim-supplied">{result.readings.temperature_c} °C · pH {result.readings.ph} · RGB {result.readings.color_rgb.join(", ")}</p>
-        </> : !error && <p>{loading ? "Running model…" : "Run a prediction to view the four outputs."}</p>}
+      <section className="panel prediction-panel results" aria-live="polite" aria-busy={loading}>
+        <h2>Prediction results</h2>
+        {error && <p className="notice" role="alert">{error}</p>}
+        <dl>{outputs.map(([key, title]) => {
+          const label = result?.outputs[key].label;
+          return <div key={key}><dt>{title}</dt><dd>
+            {key === "expected_indicator_color" && label && <span className="swatch" aria-hidden="true" style={{ backgroundColor: colors[label] }} />}
+            {label?.replaceAll("_", " ") ?? "—"}
+          </dd></div>;
+        })}</dl>
+        {result ? <p className="detail supplied">Input readings · pH {result.readings.ph} · {result.readings.temperature_c} °C · RGB {result.readings.color_rgb.join(" / ")}</p>
+          : !error && <p className="detail supplied">{loading ? "Running model…" : "Run a prediction to populate the results."}</p>}
       </section>
     </div>
-    <p className="sim-scope">The model evaluates five simulated classes: acetic acid, citric acid, sodium bicarbonate, sodium carbonate and distilled water. The conductivity and compound outputs are simulation estimates. Performance on physical samples remains unmeasured.</p>
+    <p className="scope">The model was trained on simulations of five compounds. Conductivity and compound matches are estimates. Accuracy on physical samples remains unmeasured.</p>
   </main>;
 }

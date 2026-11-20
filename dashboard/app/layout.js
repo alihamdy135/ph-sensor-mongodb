@@ -1,8 +1,8 @@
 import "./styles.css";
 
 export const metadata = {
-  title: "PH Sensor | Water analysis",
-  description: "Predict acidity, conductivity band, expected indicator color and compound match from temperature, pH and RGB.",
+  title: { default: "PH Sensor | Sample prediction", template: "%s | PH Sensor" },
+  description: "Analyze sample pH, temperature and indicator color or monitor Raspberry Pi sensor readings.",
 };
 
 export default function RootLayout({ children }) {
