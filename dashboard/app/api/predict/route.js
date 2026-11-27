@@ -1,4 +1,4 @@
-import { predictSample } from "../../../lib/simulation.mjs";
+import { screenCompounds } from "../../../lib/compound-screening.mjs";
 
 export const runtime = "nodejs";
 
@@ -13,7 +13,7 @@ export async function POST(request) {
     return Response.json({ error: "Send a JSON object." }, { status: 400 });
   }
   try {
-    return Response.json(predictSample(input));
+    return Response.json(screenCompounds(input));
   } catch (error) {
     if (error instanceof RangeError) {
       return Response.json({ error: error.message }, { status: 422 });

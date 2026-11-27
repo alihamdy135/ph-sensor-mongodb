@@ -1,8 +1,8 @@
 import "./styles.css";
 
 export const metadata = {
-  title: { default: "PH Sensor | Sample prediction", template: "%s | PH Sensor" },
-  description: "Analyze sample pH, temperature and indicator color or monitor Raspberry Pi sensor readings.",
+  title: { default: "Compound Screening | pH, Color and Temperature", template: "%s | Compound Screening" },
+  description: "Screen a supplied compound panel using measured pH, RGB color and temperature. Candidate results are unvalidated estimates.",
 };
 
 export default function RootLayout({ children }) {

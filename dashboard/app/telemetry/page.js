@@ -1,3 +1,3 @@
 export { default } from "./SensorMonitor";
 
-export const metadata = { title: "Indicator monitor" };
+export const metadata = { title: "Compound monitor" };

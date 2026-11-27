@@ -6,7 +6,7 @@ import SiteHeader from "../SiteHeader";
 
 const metrics = [
   { key: "ph", label: "pH", digits: 2, color: "#bdf67a" },
-  { key: "rgb", label: "Indicator color" },
+  { key: "rgb", label: "Sample color" },
   { key: "tempC", label: "Temperature", unit: "°C", digits: 1, color: "#ffbd8b" },
 ];
 
@@ -33,7 +33,7 @@ function Trend({ points, metric }) {
     return isColor ? Boolean(rgbColor(value)) : Number.isFinite(value);
   }).slice(0, 36).reverse();
   if (values.length < (isColor ? 1 : 2)) {
-    return <div className="empty trend-empty">{isColor ? "Waiting for indicator color readings" : "Waiting for more measurements"}</div>;
+    return <div className="empty trend-empty">{isColor ? "Waiting for sample color readings" : "Waiting for more measurements"}</div>;
   }
 
   const first = values[0].measuredAt;
@@ -127,8 +127,8 @@ export default function SensorMonitor() {
     <section className="intro">
       <div>
         <p className="eyebrow">Device telemetry</p>
-        <h1>Indicator monitor</h1>
-        <p>Follow pH, measured indicator color and temperature from your sensor.</p>
+        <h1>Compound monitor</h1>
+        <p>Follow pH, measured color and temperature readings from the Raspberry Pi.</p>
       </div>
       <div className="device-status" role="status">
         <span aria-hidden="true" className={healthy ? "status-dot online" : "status-dot"} />
@@ -169,12 +169,12 @@ export default function SensorMonitor() {
         <Trend points={trendRows} metric={selected} />
       </section>
       <section className="panel results">
-        <h2>Sample classification</h2>
+        <h2>Device-reported screening</h2>
         <dl>
           <div><dt>Acidity</dt><dd>{output?.acidity ?? "—"}</dd></div>
-          <div><dt>Expected indicator color</dt><dd>{output?.expectedColor && <span className="swatch" aria-hidden="true" style={{ backgroundColor: output.expectedColor.hex }} />}{output?.expectedColor?.label ?? "—"}</dd></div>
+          <div><dt>Device-reported expected color</dt><dd>{output?.expectedColor && <span className="swatch" aria-hidden="true" style={{ backgroundColor: output.expectedColor.hex }} />}{output?.expectedColor?.label ?? "—"}</dd></div>
           <div><dt>Measured indicator RGB</dt><dd><ReadingColor rgb={rgb} /></dd></div>
-          <div><dt>Compound match</dt><dd>{output?.identity?.label ?? "—"}</dd></div>
+          <div><dt>Device-reported candidate</dt><dd>{output?.identity?.label ?? "—"}</dd></div>
         </dl>
         {output?.identity && <p className="detail">{output.identity.reason}{output.identity.score != null ? ` · ${Math.round(output.identity.score * 100)}% model score` : ""}</p>}
       </section>
@@ -183,7 +183,7 @@ export default function SensorMonitor() {
     <section className="panel history">
       <h2>Recent readings</h2>
       {visible.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Recent sensor readings">
-        <table><thead><tr><th scope="col">Time</th><th scope="col">Device</th><th scope="col">pH</th><th scope="col">Measured RGB</th><th scope="col">Temp, °C</th><th scope="col">Acidity / state</th><th scope="col">Expected color</th><th scope="col">Compound</th></tr></thead><tbody>
+        <table><thead><tr><th scope="col">Time</th><th scope="col">Device</th><th scope="col">pH</th><th scope="col">Measured RGB</th><th scope="col">Temp, °C</th><th scope="col">Acidity / state</th><th scope="col">Expected color</th><th scope="col">Device-reported candidate</th></tr></thead><tbody>
           {visible.slice(0, 10).map((row) => <tr key={`${row.deviceId}-${row.eventId}`}>
             <td>{new Date(row.measuredAt).toLocaleString()}</td><td>{row.deviceId}</td><td>{metricValue(row.sensors?.ph, 2)}</td>
             <td><ReadingColor rgb={row.sensors?.rgb} /></td><td>{metricValue(row.sensors?.tempC, 1)}</td>
