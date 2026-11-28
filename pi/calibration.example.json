@@ -1,12 +1,34 @@
 {
-  "calibration_id": "",
-  "protocol_id": "",
-  "temperature_sensor_id": "",
-  "neutral_center": 7.0,
+  "calibration_id": null,
+  "ads1115_address": "0x48",
+  "ph_channel": 0,
+  "ntc_channel": 1,
+  "adc_supply_voltage": 3.3,
+  "ph_calibration": {
+    "voltage_at_ph4": null,
+    "voltage_at_ph7": null
+  },
+  "ntc_calibration": {
+    "fixed_resistor_ohms": null,
+    "nominal_resistance_ohms": 10000,
+    "nominal_temp_c": 25,
+    "beta_kelvin": null
+  },
   "neutral_tolerance": null,
-  "ec_bands": null,
   "indicator_chart": [],
-  "rgb_dark": [],
-  "rgb_white": [],
-  "minimum_clear": null
+  "color_sensor_type": "TCS3200",
+  "color_settle_seconds": 0.05,
+  "color_integration_seconds": 0.2,
+  "tcs3200_pins": {
+    "s0_bcm": 17,
+    "s1_bcm": 27,
+    "s2_bcm": 22,
+    "s3_bcm": 23,
+    "out_bcm": 24,
+    "oe_bcm": 25
+  },
+  "color_calibration": {
+    "dark_hz": null,
+    "white_hz": null
+  }
 }
