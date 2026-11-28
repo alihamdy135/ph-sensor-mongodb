@@ -79,9 +79,6 @@ function Trend({ points, metric }) {
 export default function SensorMonitor() {
   const [data, setData] = useState({ mode: null, readings: [] });
   const [error, setError] = useState("");
-  const [pendingToken, setPendingToken] = useState("");
-  const [token, setToken] = useState("");
-  const [device, setDevice] = useState("");
   const [selected, setSelected] = useState(metrics[1]);
   const [checkedAt, setCheckedAt] = useState(0);
   useEffect(() => {
@@ -89,13 +86,12 @@ export default function SensorMonitor() {
     let timer;
     async function refresh() {
       try {
-        const response = await fetch(`/api/readings${device ? `?device=${encodeURIComponent(device)}` : ""}`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        const response = await fetch("/api/readings", {
           cache: "no-store", signal: controller.signal,
         });
         const body = await response.json();
         if (controller.signal.aborted) return;
-        if (response.ok || response.status === 401) setData({ mode: body.mode, readings: body.readings ?? [] });
+        if (response.ok) setData({ mode: body.mode, readings: body.readings ?? [] });
         setError(response.ok ? "" : body.error || "Could not load readings");
         setCheckedAt(Date.now());
       } catch {
@@ -109,9 +105,9 @@ export default function SensorMonitor() {
     }
     refresh();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [device, token]);
+  }, []);
 
-  const visible = device ? data.readings.filter((row) => row.deviceId === device) : data.readings;
+  const visible = data.readings;
   const latest = visible[0];
   const output = latest?.outputs;
   const rgb = latest?.sensors?.rgb;
@@ -137,16 +133,6 @@ export default function SensorMonitor() {
       </div>
     </section>
 
-    {data.mode === "live" && <form className="panel access" onSubmit={(event) => {
-      event.preventDefault();
-      const fields = new FormData(event.currentTarget);
-      setDevice(String(fields.get("device")).trim());
-      if (pendingToken) { setToken(pendingToken.trim()); setPendingToken(""); }
-    }}>
-      <label>Viewer token<input type="password" autoComplete="off" value={pendingToken} onChange={(event) => setPendingToken(event.target.value)} placeholder={token ? "Enter to replace token" : "Enter viewer token"} /></label>
-      <label>Device ID<input name="device" maxLength={48} pattern="[a-zA-Z0-9_\-]+" placeholder="All devices" /></label>
-      <button className="button" type="submit">Load readings</button>
-    </form>}
 
     {latest?.error && <p className="notice" role="alert">{latest.error}</p>}
     {latest?.state === "calibrating" && <section className="panel notice" role="status">
