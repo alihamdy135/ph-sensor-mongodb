@@ -24,8 +24,7 @@
     "s1_bcm": 27,
     "s2_bcm": 22,
     "s3_bcm": 23,
-    "out_bcm": 24,
-    "oe_bcm": 25
+    "out_bcm": 24
   },
   "color_calibration": {
     "dark_hz": null,
