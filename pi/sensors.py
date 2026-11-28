@@ -23,7 +23,6 @@ class Sensors:
             "s2": int(self.pins.get("s2_bcm", 22)),
             "s3": int(self.pins.get("s3_bcm", 23)),
             "out": int(self.pins.get("out_bcm", 24)),
-            "oe": int(self.pins.get("oe_bcm", 25)),
         }
         self.gpio_ready = False
         try:
@@ -32,7 +31,6 @@ class Sensors:
             GPIO.setup(self.color_pins["s1"], GPIO.OUT, initial=GPIO.HIGH)
             GPIO.setup(self.color_pins["s2"], GPIO.OUT, initial=GPIO.LOW)
             GPIO.setup(self.color_pins["s3"], GPIO.OUT, initial=GPIO.LOW)
-            GPIO.setup(self.color_pins["oe"], GPIO.OUT, initial=GPIO.LOW)
             GPIO.setup(self.color_pins["out"], GPIO.IN, pull_up_down=GPIO.PUD_DOWN)
             self.gpio_ready = True
         except (OSError, ValueError):
