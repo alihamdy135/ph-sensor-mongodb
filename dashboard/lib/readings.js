@@ -17,6 +17,7 @@ export async function readings() {
       await collection.createIndexes([
         { key: { measuredAt: -1, receivedAt: -1 }, name: "recent" },
         { key: { deviceId: 1, measuredAt: -1, receivedAt: -1 }, name: "device_recent" },
+        { key: { deviceId: 1, measuredAt: -1, _id: -1 }, name: "device_history" },
       ]);
       return collection;
     }).catch(async (error) => {
