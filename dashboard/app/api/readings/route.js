@@ -59,17 +59,47 @@ function validEvent(event) {
 
 const PUBLIC_DEVICE_ID = "ph-pi-2b";
 
-export async function GET() {
-  // Public read-only access is scoped to the project's configured Pi. POST still requires INGEST_TOKEN.
+const PAGE_SIZE = 120;
+const historyOrder = { measuredAt: -1, _id: -1 };
+const sensorFields = {
+  ph: ["sensors.ph", "sensors.raw.phVoltage", "number"],
+  tempC: ["sensors.tempC", "sensors.raw.ntcVoltage", "number"],
+  rgb: ["sensors.rgb", "sensors.raw.colorHz", "array"],
+};
+
+export async function GET(request) {
+  const before = new URL(request.url).searchParams.get("before");
+  const cursor = before?.match(/^(\d{1,13})\|(ph-pi-2b:[0-9a-f-]{36})$/);
+  if (before !== null && !cursor) return reply({ error: "Invalid history cursor" }, 400);
   if (!storageConfigured()) return reply({
     mode: "demo",
     readings: demoReadings().filter((event) => event.deviceId === PUBLIC_DEVICE_ID),
+    nextCursor: null,
   });
   try {
     const collection = await readings();
-    const rows = await collection.find({ deviceId: PUBLIC_DEVICE_ID }, { projection: { _id: 0 } })
-      .sort({ measuredAt: -1, receivedAt: -1 }).limit(120).toArray();
-    return reply({ mode: "live", readings: rows });
+    const filter = { deviceId: PUBLIC_DEVICE_ID };
+    if (cursor) {
+      const measuredAt = new Date(Number(cursor[1]));
+      filter.$or = [{ measuredAt: { $lt: measuredAt } }, { measuredAt, _id: { $lt: cursor[2] } }];
+    }
+    const records = await collection.find(filter).sort(historyOrder).limit(PAGE_SIZE + 1).toArray();
+    const page = records.slice(0, PAGE_SIZE);
+    const last = page.at(-1);
+    const nextCursor = records.length > PAGE_SIZE ? `${last.measuredAt.getTime()}|${last._id}` : null;
+    const readings = page.map(({ _id, ...event }) => event);
+    const latestBySensor = {};
+    if (!cursor) {
+      await Promise.all(Object.entries(sensorFields).map(async ([key, [calibrated, raw, type]]) => {
+        const rawKey = raw.split(".").at(-1);
+        const recent = readings.find((row) => row.sensors?.[key] != null || row.sensors?.raw?.[rawKey] != null);
+        latestBySensor[key] = recent ?? await collection.findOne({
+          deviceId: PUBLIC_DEVICE_ID,
+          $or: [{ [calibrated]: { $type: type } }, { [raw]: { $type: type } }],
+        }, { sort: historyOrder, projection: { _id: 0 } });
+      }));
+    }
+    return reply({ mode: "live", readings, nextCursor, latestBySensor });
   } catch (error) {
     console.error("Reading query failed", error.code);
     return reply({ mode: "live", error: "Storage unavailable" }, 503);
