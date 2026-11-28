@@ -14,7 +14,7 @@ CONFIG_DIR="/etc/ph-sensor"
 STATE_DIR="/var/lib/ph-sensor"
 
 apt-get update
-apt-get install -y python3-venv python3-rpi.gpio i2c-tools
+apt-get install -y python3-venv python3-rpi-lgpio i2c-tools
 
 install -d -o root -g "${PI_USER}" -m 0750 "${CONFIG_DIR}"
 install -d -o "${PI_USER}" -g "${PI_USER}" -m 0750 "${STATE_DIR}"
