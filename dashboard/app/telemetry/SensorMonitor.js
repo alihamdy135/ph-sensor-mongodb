@@ -119,6 +119,7 @@ export default function SensorMonitor() {
   const trendRows = latest ? visible.filter((row) => row.deviceId === latest.deviceId) : [];
   const stale = latest && checkedAt - Date.parse(latest.measuredAt) > 60000;
   const state = error || (latest?.state === "sensor_error" ? "Sensor error"
+    : latest?.state === "calibrating" ? "Calibration required"
     : stale ? "Stale reading" : latest ? "Receiving readings" : data.mode ? "Waiting for device" : "Connecting");
   const healthy = !error && !stale && latest?.state === "measured";
 
@@ -148,6 +149,15 @@ export default function SensorMonitor() {
     </form>}
 
     {latest?.error && <p className="notice" role="alert">{latest.error}</p>}
+    {latest?.state === "calibrating" && <section className="panel notice" role="status">
+      <h2>Live raw inputs received</h2>
+      <p>The Pi is connected. Add the sensor calibration values on the Pi to show pH, temperature, and normalized color.</p>
+      <dl>
+        <div><dt>pH input, ADS1115 A0</dt><dd>{latest.sensors?.raw?.phVoltage ?? "—"} V</dd></div>
+        <div><dt>NTC input, ADS1115 A1</dt><dd>{latest.sensors?.raw?.ntcVoltage ?? "—"} V</dd></div>
+        <div><dt>TCS3200 red / green / blue</dt><dd>{latest.sensors?.raw?.colorHz?.join(" / ") ?? "—"} Hz</dd></div>
+      </dl>
+    </section>}
 
     <section className="cards" aria-label="Latest measurements">
       {metrics.map((metric) => <article key={metric.key} className={`panel reading reading-${metric.key}`}>
