@@ -5,9 +5,9 @@ import { rgbColor } from "../../lib/indicator-color";
 import SiteHeader from "../SiteHeader";
 
 const metrics = [
-  { key: "ph", label: "pH", digits: 2, color: "#bdf67a" },
-  { key: "rgb", label: "Sample color" },
-  { key: "tempC", label: "Temperature", unit: "°C", digits: 1, color: "#ffbd8b" },
+  { key: "ph", label: "pH", rawKey: "phVoltage", rawUnit: "V", rawLabel: "ADS1115 A0 voltage", digits: 2, color: "#bdf67a" },
+  { key: "rgb", label: "Sample color", rawKey: "colorHz", rawUnit: "Hz", rawLabel: "Red / green / blue frequency" },
+  { key: "tempC", label: "Temperature", rawKey: "ntcVoltage", rawUnit: "V", rawLabel: "ADS1115 A1 voltage", unit: "°C", digits: 1, color: "#ffbd8b" },
 ];
 
 function metricValue(value, digits) {
@@ -22,57 +22,53 @@ function ReadingColor({ rgb }) {
   </span> : "—";
 }
 
-function timeLabel(value) {
-  return new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
+const channels = ["Red", "Green", "Blue"];
+const channelColors = ["#ff777f", "#81e69a", "#92b8ff"];
+const valueList = (row, metric, raw) => {
+  const value = raw ? row?.sensors?.raw?.[metric.rawKey] : row?.sensors?.[metric.key];
+  return Array.isArray(value) && value.length === 3 && value.every(Number.isFinite)
+    ? value : Number.isFinite(value) ? [value] : null;
+};
 
-function Trend({ points, metric }) {
-  const isColor = metric.key === "rgb";
-  const values = points.filter((point) => {
-    const value = point.sensors?.[metric.key];
-    return isColor ? Boolean(rgbColor(value)) : Number.isFinite(value);
-  }).slice(0, 36).reverse();
-  if (values.length < (isColor ? 1 : 2)) {
-    return <div className="empty trend-empty">{isColor ? "Waiting for sample color readings" : "Waiting for more measurements"}</div>;
-  }
+function Trend({ points, metric, raw, bars }) {
+  const values = points.flatMap((row) => {
+    const values = valueList(row, metric, raw);
+    return values ? [{ row, values }] : [];
+  }).reverse();
+  if (!values.length) return <p className="detail">No readings of this type on this page.</p>;
 
-  const first = values[0].measuredAt;
-  const last = values.at(-1).measuredAt;
-  const axis = <div className="axis"><span>{timeLabel(first)}</span>{last !== first && <span>{timeLabel(last)}</span>}</div>;
-  if (isColor) {
-    return <div className="chart color-chart">
-      <ol className="color-strip" aria-label="Measured indicator RGB, oldest to newest">
-        {values.map((point) => {
-          const description = `${timeLabel(point.measuredAt)} · RGB ${point.sensors.rgb.join(", ")}`;
-          return <li key={point.eventId} style={{ backgroundColor: rgbColor(point.sensors.rgb) }} title={description}>
-            <span className="visually-hidden">{description}</span>
-          </li>;
-        })}
-      </ol>
-      {axis}
-      <p className="detail">One swatch per reading, oldest to newest.</p>
-    </div>;
-  }
-
-  const ys = values.map((point) => point.sensors[metric.key]);
-  const low = Math.min(...ys);
-  const high = Math.max(...ys);
-  const padding = Math.max((high - low) * 0.13, 0.2);
-  const start = Date.parse(first);
-  const span = Math.max(1, Date.parse(last) - start);
-  const coordinates = values.map((point, index) => {
-    const x = 16 + 608 * (Date.parse(point.measuredAt) - start) / span;
-    const y = 145 - (ys[index] - low + padding) / (high - low + 2 * padding) * 128;
-    return [x, y];
-  });
-  const line = coordinates.map((point) => point.join(",")).join(" ");
+  const unit = raw ? metric.rawUnit : metric.unit;
+  const all = values.flatMap(({ values }) => values);
+  const min = Math.min(...all, ...(bars ? [0] : []));
+  const max = Math.max(...all, ...(bars ? [0] : []));
+  const padding = bars ? 0 : Math.max((max - min) * .1, .001);
+  const y = (value) => 142 - (value - min + padding) / (max - min + 2 * padding || 1) * 122;
+  const first = values[0].row.measuredAt;
+  const last = values.at(-1).row.measuredAt;
+  const slot = 560 / values.length;
+  const x = (index) => 55 + (index + .5) * slot;
+  const width = slot * .8 / values[0].values.length;
+  const colors = metric.key === "rgb" ? channelColors : [metric.color];
   return <div className="chart">
-    <svg viewBox="0 0 640 162" role="img" aria-label={`${metric.label} over time, range ${metricValue(low, metric.digits)} to ${metricValue(high, metric.digits)} ${metric.unit ?? ""}`.trim()}>
-      {[36, 72, 108, 144].map((y) => <line key={y} x1="16" x2="624" y1={y} y2={y} stroke="var(--line)" strokeDasharray="3 5" />)}
-      <polygon points={`${coordinates[0][0]},145 ${line} ${coordinates.at(-1)[0]},145`} fill={metric.color} opacity=".12" />
-      <polyline points={line} fill="none" stroke={metric.color} strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
+    <h3>{bars ? "Bar chart" : "Line chart"}{unit ? ` · ${unit}` : ""}</h3>
+    <svg viewBox="0 0 640 162" role="img" aria-label={`${metric.label} ${bars ? "bar" : "line"} chart, ${values.length} readings, range ${min} to ${max} ${unit || ""}`}>
+      {[min, (min + max) / 2, max].filter((value, index, ticks) => ticks.indexOf(value) === index).map((value) =>
+        <g key={value}><line x1="55" x2="615" y1={y(value)} y2={y(value)} stroke="var(--line)" />
+          <text x="49" y={y(value) + 4} textAnchor="end" fill="currentColor" fontSize="10">{Number(value.toPrecision(4))}</text></g>
+      )}
+      {!bars && colors.map((color, channel) => <polyline key={color}
+        points={values.map((point, index) => `${x(index)},${y(point.values[channel])}`).join(" ")}
+        fill="none" stroke={color} strokeWidth="2" />)}
+      {values.flatMap(({ row, values }, index) => values.map((value, channel) => {
+        const description = `${new Date(row.measuredAt).toLocaleString()} · ${metric.key === "rgb" ? channels[channel] + " " : ""}${value} ${unit || ""}`;
+        const key = `${row.eventId}-${channel}`;
+        return bars ? <rect key={key} x={x(index) + (channel - values.length / 2) * width}
+          y={Math.min(y(0), y(value))} width={width} height={Math.abs(y(0) - y(value))} fill={colors[channel]}><title>{description}</title></rect>
+          : <circle key={key} cx={x(index)} cy={y(value)} r="2.5" fill={colors[channel]}><title>{description}</title></circle>;
+      }))}
     </svg>
-    {axis}
+    <div className="axis"><span>{new Date(first).toLocaleString()}</span>{last !== first && <span>{new Date(last).toLocaleString()}</span>}</div>
+    <p className="detail">{values.length} readings · Oldest to newest</p>
   </div>;
 }
 
@@ -80,6 +76,10 @@ export default function SensorMonitor() {
   const [data, setData] = useState({ mode: null, readings: [] });
   const [error, setError] = useState("");
   const [selected, setSelected] = useState(metrics[1]);
+  const [rawChart, setRawChart] = useState(null);
+  const [archive, setArchive] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
   const [checkedAt, setCheckedAt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -91,7 +91,7 @@ export default function SensorMonitor() {
         });
         const body = await response.json();
         if (controller.signal.aborted) return;
-        if (response.ok) setData({ mode: body.mode, readings: body.readings ?? [] });
+        if (response.ok) setData({ ...body, readings: body.readings ?? [] });
         setError(response.ok ? "" : body.error || "Could not load readings");
         setCheckedAt(Date.now());
       } catch {
@@ -111,14 +111,27 @@ export default function SensorMonitor() {
   const latest = visible[0];
   const output = latest?.outputs;
   const rgb = latest?.sensors?.rgb;
-  const color = rgbColor(rgb);
-  const trendRows = latest ? visible.filter((row) => row.deviceId === latest.deviceId) : [];
+  const page = archive.at(-1) ?? data;
+  const historyRows = page.readings;
+  const chartUsesRaw = rawChart ?? !historyRows.some((row) => valueList(row, selected, false));
+
+  async function loadOlder() {
+    setHistoryError("");
+    setHistoryLoading(true);
+    try {
+      const response = await fetch(`/api/readings?before=${encodeURIComponent(page.nextCursor)}`, { cache: "no-store" });
+      if (!response.ok) throw new Error("Could not load older readings");
+      const older = await response.json();
+      setArchive((pages) => [...pages, older]);
+    } catch {
+      setHistoryError("Could not load older readings. Try again.");
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
   const stale = latest && checkedAt - Date.parse(latest.measuredAt) > 60000;
   const raw = latest?.sensors?.raw;
   const partial = raw && [raw.phVoltage, raw.ntcVoltage, raw.colorHz].some((value) => value == null);
-  const rawReading = latest?.state === "measured" ? undefined : trendRows.find((row) => row.sensors?.raw);
-  const displayedRaw = rawReading?.sensors.raw;
-  const pastRaw = rawReading && (rawReading !== latest || stale || Boolean(error));
   const state = error || (stale ? "Stale reading"
     : latest?.state === "sensor_error" ? "Sensor error"
     : latest?.state === "calibrating" ? (partial ? "Receiving partial readings" : "Calibration required")
@@ -143,34 +156,38 @@ export default function SensorMonitor() {
     {latest?.error && !latest.error.startsWith("ADS1115 A0 is above 3.25 V") && (
       <p className="notice" role="alert">{latest.error}</p>
     )}
-    {rawReading && <section className="panel notice" aria-label="Raw sensor readings">
-      <h2>{pastRaw ? "Last raw sensor readings" : "Live raw sensor readings"}</h2>
-      <p>Measured <time dateTime={rawReading.measuredAt}>{new Date(rawReading.measuredAt).toLocaleString()}</time>{pastRaw ? " · Historical" : ""}</p>
-      <dl>
-        <div><dt>pH input, ADS1115 A0</dt><dd>{displayedRaw?.phVoltage == null ? "Unavailable" : `${displayedRaw.phVoltage} V`}</dd></div>
-        <div><dt>NTC input, ADS1115 A1</dt><dd>{displayedRaw?.ntcVoltage == null ? "Unavailable" : `${displayedRaw.ntcVoltage} V`}</dd></div>
-        <div><dt>TCS3200 red / green / blue</dt><dd>{displayedRaw?.colorHz ? `${displayedRaw.colorHz.join(" / ")} Hz` : "Unavailable"}</dd></div>
-      </dl>
-    </section>}
-
     <section className="cards" aria-label="Latest measurements">
-      {metrics.map((metric) => <article key={metric.key} className={`panel reading reading-${metric.key}`}>
-        <h2>{metric.label}</h2>
-        {metric.key === "rgb" ? <>
-          <span className="reading-swatch" aria-hidden="true" style={color ? { backgroundColor: color } : undefined} />
-          <span className="detail">{color ? `RGB ${rgb.join(" / ")}` : "No color reading"}</span>
-        </> : <>
-          <strong>{metricValue(latest?.sensors?.[metric.key], metric.digits)}</strong>
-          {metric.unit && <span className="detail">{metric.unit}</span>}
-        </>}
-      </article>)}
+      {metrics.map((metric) => {
+        const current = valueList(latest, metric, false) || valueList(latest, metric, true);
+        const reading = current ? latest : data.latestBySensor?.[metric.key] ??
+          visible.find((row) => valueList(row, metric, false) || valueList(row, metric, true));
+        const value = valueList(reading, metric, false);
+        const rawValue = valueList(reading, metric, true);
+        const historical = reading && (!current || stale || Boolean(error));
+        return <article key={metric.key} className={`panel reading reading-${metric.key}`}>
+          <h2>{metric.label}</h2>
+          {value && (metric.key === "rgb" ? <ReadingColor rgb={value} /> :
+            <strong>{metricValue(value[0], metric.digits)} {metric.unit}</strong>)}
+          {rawValue && <div><span className="detail">{metric.rawLabel}</span>
+            <p>{rawValue.join(" / ")} {metric.rawUnit}</p></div>}
+          {!value && <span className="detail">{rawValue ? "Raw input · Calibration pending" : "No reading available"}</span>}
+          {reading && <span className="detail">{historical ? "Last available · " : ""}<time dateTime={reading.measuredAt}>{new Date(reading.measuredAt).toLocaleString()}</time></span>}
+        </article>;
+      })}
     </section>
 
     <div className="split">
       <section className="panel trends">
         <h2>Measurement history</h2>
-        <div className="tabs" role="group" aria-label="History measurement">{metrics.map((metric) => <button type="button" aria-pressed={selected.key === metric.key} onClick={() => setSelected(metric)} key={metric.key}>{metric.label}</button>)}</div>
-        <Trend points={trendRows} metric={selected} />
+        <div className="tabs" role="group" aria-label="History measurement">{metrics.map((metric) => <button type="button" aria-pressed={selected.key === metric.key} onClick={() => { setSelected(metric); setRawChart(null); }} key={metric.key}>{metric.label}</button>)}</div>
+        <div className="tabs" role="group" aria-label="Reading type">
+          <button type="button" aria-pressed={chartUsesRaw} onClick={() => setRawChart(true)}>Raw input</button>
+          <button type="button" aria-pressed={!chartUsesRaw} onClick={() => setRawChart(false)}>Calibrated</button>
+        </div>
+        {selected.key === "rgb" && <p className="detail">{channels.map((channel, i) =>
+          <span key={channel} style={{ color: channelColors[i], marginRight: "1em" }}>{channel}</span>)}</p>}
+        <Trend points={historyRows} metric={selected} raw={chartUsesRaw} bars={false} />
+        <Trend points={historyRows} metric={selected} raw={chartUsesRaw} bars />
       </section>
       <section className="panel results">
         <h2>Device-reported screening</h2>
@@ -185,12 +202,20 @@ export default function SensorMonitor() {
     </div>
 
     <section className="panel history">
-      <h2>Recent readings</h2>
-      {visible.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Recent sensor readings">
-        <table><thead><tr><th scope="col">Time</th><th scope="col">Device</th><th scope="col">pH</th><th scope="col">Measured RGB</th><th scope="col">Temp, °C</th><th scope="col">Acidity / state</th><th scope="col">Expected color</th><th scope="col">Device-reported candidate</th></tr></thead><tbody>
-          {visible.slice(0, 10).map((row) => <tr key={`${row.deviceId}-${row.eventId}`}>
+      <h2>Reading history</h2>
+      <div className="tabs" role="group" aria-label="History pages">
+        <button type="button" disabled={!archive.length || historyLoading} onClick={() => setArchive((pages) => pages.slice(0, -1))}>Newer readings</button>
+        <button type="button" disabled={!page.nextCursor || historyLoading} onClick={loadOlder}>{historyLoading ? "Loading…" : "Older readings"}</button>
+      </div>
+      <p className="detail">{archive.length ? `History page ${archive.length + 1}` : "Latest readings · Refreshes automatically"}</p>
+      {historyError && <p role="alert">{historyError}</p>}
+      {historyRows.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Recent sensor readings">
+        <table><thead><tr><th scope="col">Time</th><th scope="col">Device</th><th scope="col">pH</th><th scope="col">Measured RGB</th><th scope="col">Temp, °C</th><th scope="col">A0, V</th><th scope="col">A1, V</th><th scope="col">Color R / G / B, Hz</th><th scope="col">Acidity / state</th><th scope="col">Expected color</th><th scope="col">Device-reported candidate</th></tr></thead><tbody>
+          {historyRows.map((row) => <tr key={`${row.deviceId}-${row.eventId}`}>
             <td>{new Date(row.measuredAt).toLocaleString()}</td><td>{row.deviceId}</td><td>{metricValue(row.sensors?.ph, 2)}</td>
             <td><ReadingColor rgb={row.sensors?.rgb} /></td><td>{metricValue(row.sensors?.tempC, 1)}</td>
+            <td>{row.sensors?.raw?.phVoltage ?? "—"}</td><td>{row.sensors?.raw?.ntcVoltage ?? "—"}</td>
+            <td>{row.sensors?.raw?.colorHz?.join(" / ") ?? "—"}</td>
             <td>{row.outputs?.acidity ?? (row.state === "calibrating" ? "Raw inputs" : "Sensor error")}</td>
             <td>{row.outputs?.expectedColor?.label ?? "—"}</td>
             <td>{row.outputs?.identity?.label ?? "—"}</td>
