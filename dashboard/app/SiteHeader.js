@@ -7,8 +7,8 @@ export default function SiteHeader({ active }) {
       Compound Screen
     </Link>
     <nav className="site-nav" aria-label="Main navigation">
-      <Link href="/" aria-current={active === "prediction" ? "page" : undefined}>Compound screen</Link>
-      <Link href="/telemetry" aria-current={active === "monitor" ? "page" : undefined}>Live monitor</Link>
+      <Link href="/" aria-current={active === "monitor" ? "page" : undefined}>Live monitor</Link>
+      <Link href="/simulation" aria-current={active === "prediction" ? "page" : undefined}>Manual screen</Link>
     </nav>
   </header>;
 }
