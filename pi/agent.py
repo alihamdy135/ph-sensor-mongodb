@@ -1,5 +1,4 @@
-"""Capture a sample, run local inference, display it and sync durable events."""
-import argparse
+"""Read the PH-Sensor prototype and sync measurements to its HTTPS API."""
 from datetime import datetime, timezone
 import json
 import math
@@ -12,79 +11,95 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
-from model import FEATURES, UNKNOWN, feature_vector, predict
 from sensors import Sensors
 
 
-def config(path):
+def load_json(path):
     return json.loads(Path(path).read_text())
 
 
-def valid_profile(profile):
-    for key in ("calibration_id", "protocol_id"):
-        if not isinstance(profile.get(key), str) or not 1 <= len(profile[key].strip()) <= 100:
-            raise ValueError(f"Set {key} after calibration")
-    if not re.fullmatch(r"28-[0-9a-f]{12}", profile.get("temperature_sensor_id", "")):
-        raise ValueError("Set the DS18B20 ID from /sys/bus/w1/devices")
-    dark, white = profile["rgb_dark"], profile["rgb_white"]
-    if len(dark) != 3 or len(white) != 3 or any(
-        type(d) is not int or type(w) is not int or not 0 <= d < w < 10240 for d, w in zip(dark, white)
-    ):
-        raise ValueError("Record three unsaturated dark/white reference channels")
-    if type(profile["minimum_clear"]) is not int or not 0 < profile["minimum_clear"] < 10240:
-        raise ValueError("Set minimum_clear from an optical chamber validation run")
-    if not math.isfinite(profile["neutral_center"]) or not 0 <= profile["neutral_center"] <= 14:
-        raise ValueError("Set neutral_center for the sample protocol")
-    if not math.isfinite(profile["neutral_tolerance"]) or not 0 <= profile["neutral_tolerance"] < 1:
-        raise ValueError("Set neutral_tolerance using measured uncertainty")
-    ec_bands = profile.get("ec_bands")
-    if ec_bands is not None and (len(ec_bands) != 2 or not 0 <= ec_bands[0] < ec_bands[1] <= 500000):
-        raise ValueError("Set two ordered conductivity thresholds")
-    previous = -1
-    for band in profile["indicator_chart"]:
-        if (not previous < band["max_ph"] <= 14 or not 0 <= band["max_ph"] or
-                not 1 <= len(band["label"].strip()) <= 50 or not re.fullmatch(r"#[0-9a-fA-F]{6}", band["hex"])):
-            raise ValueError("Use ascending pH bounds and valid names/colors for indicator chart")
-        previous = band["max_ph"]
-    if profile["indicator_chart"] and previous != 14:
-        raise ValueError("End the indicator chart at pH 14")
+def numeric(value, low, high):
+    return isinstance(value, (int, float)) and math.isfinite(value) and low <= value <= high
 
 
-def load_model(path, profile):
-    model = config(path)
-    if (model.get("format") != 1 or model.get("features") != FEATURES or
-            model.get("release_passed") is not True or model.get("data_type") != "measured" or
-            model.get("protocol_id") != profile["protocol_id"]):
-        raise ValueError("Model must pass the measured-data gate and match the measurement protocol")
-    return model
+def calibration_ready(profile):
+    ph = profile.get("ph_calibration", {})
+    temp = profile.get("ntc_calibration", {})
+    color = profile.get("color_calibration", {})
+    return (
+        isinstance(profile.get("calibration_id"), str) and bool(profile["calibration_id"].strip())
+        and numeric(ph.get("voltage_at_ph4"), 0, 3.25)
+        and numeric(ph.get("voltage_at_ph7"), 0, 3.25)
+        and ph["voltage_at_ph4"] != ph["voltage_at_ph7"]
+        and numeric(temp.get("fixed_resistor_ohms"), 100, 1000000)
+        and numeric(temp.get("beta_kelvin"), 1000, 10000)
+        and numeric(temp.get("nominal_resistance_ohms"), 100, 100000)
+        and numeric(temp.get("nominal_temp_c"), -10, 80)
+        and all(
+            isinstance(color.get(key), list) and len(color[key]) == 3
+            and all(numeric(v, 0, 12000) for v in color[key])
+            for key in ("dark_hz", "white_hz")
+        )
+        and all(dark < white for dark, white in zip(color["dark_hz"], color["white_hz"]))
+        and numeric(profile.get("neutral_tolerance"), 0, 1)
+        and isinstance(profile.get("indicator_chart"), list)
+    )
 
 
-def outputs_for(sensors, profile, model):
-    ph = sensors["ph"]
-    center, tolerance = profile["neutral_center"], profile["neutral_tolerance"]
-    acidity = "Neutral" if abs(ph - center) <= tolerance else ("Acidic" if ph < center else "Alkaline")
-    conductivity = None
-    if profile["ec_bands"] is not None:
-        low, high = profile["ec_bands"]
-        conductivity = "Low" if sensors["ec25"] < low else ("Medium" if sensors["ec25"] < high else "High")
+def derive(raw, profile):
+    ph_cfg = profile["ph_calibration"]
+    ph = 4 + (raw["phVoltage"] - ph_cfg["voltage_at_ph4"]) * 3 / (
+        ph_cfg["voltage_at_ph7"] - ph_cfg["voltage_at_ph4"]
+    )
+    if not 0 <= ph <= 14:
+        raise ValueError("Calibrated pH is outside 0 to 14; check pH calibration points")
+    ntc_cfg = profile["ntc_calibration"]
+    vcc = float(profile.get("adc_supply_voltage", 3.3))
+    voltage = raw["ntcVoltage"]
+    if not 0 < voltage < vcc:
+        raise ValueError("NTC divider voltage is at a rail; check resistor and thermistor wiring")
+    resistance = ntc_cfg["fixed_resistor_ohms"] * voltage / (vcc - voltage)
+    kelvin = 1 / (
+        1 / (ntc_cfg["nominal_temp_c"] + 273.15)
+        + math.log(resistance / ntc_cfg["nominal_resistance_ohms"]) / ntc_cfg["beta_kelvin"]
+    )
+    temp_c = kelvin - 273.15
+    if not -10 <= temp_c <= 80:
+        raise ValueError("Calibrated temperature is outside -10 to 80 C; check the NTC profile")
+
+    color_cfg = profile["color_calibration"]
+    rgb = [
+        max(0, min(255, round(255 * (hz - dark) / (white - dark))))
+        for hz, dark, white in zip(raw["colorHz"], color_cfg["dark_hz"], color_cfg["white_hz"])
+    ]
+    tolerance = profile["neutral_tolerance"]
+    acidity = "Acidic" if ph < 7 - tolerance else ("Alkaline" if ph > 7 + tolerance else "Neutral")
     band = next((item for item in profile["indicator_chart"] if ph <= item["max_ph"]), None)
-    color = {"label": band["label"], "hex": band["hex"]} if band else None
-    label, score, reason = predict(model, feature_vector(sensors)) if model else (UNKNOWN, None, "Identity model inactive")
-    return {"acidity": acidity, "conductivity": conductivity, "expectedColor": color, "identity": {
-        "label": None if label == UNKNOWN else label, "score": score, "reason": reason,
-        "modelVersion": model["model_version"] if model else None,
-    }}
+    expected = {"label": band["label"], "hex": band["hex"]} if band else None
+    return {
+        "ph": round(ph, 3), "ec25": None, "tempC": round(temp_c, 2), "rgb": rgb, "raw": raw,
+    }, {
+        "acidity": acidity, "conductivity": None, "expectedColor": expected,
+        "identity": {
+            "label": None, "score": None,
+            "reason": "No measured-data compound identification model is installed for this device.",
+            "modelVersion": None,
+        },
+    }
 
 
 def send_pending(queue, endpoint, token):
-    for event_id, body in queue.execute("SELECT event_id, body FROM outbox WHERE rejected IS NULL ORDER BY rowid LIMIT 20").fetchall():
+    rows = queue.execute(
+        "SELECT event_id, body FROM outbox WHERE rejected IS NULL ORDER BY rowid LIMIT 20"
+    ).fetchall()
+    for event_id, body in rows:
         request = Request(endpoint, data=body.encode("utf-8"), method="POST", headers={
             "Content-Type": "application/json", "Authorization": f"Bearer {token}",
         })
         try:
-            with urlopen(request, timeout=4) as response:
-                if not json.load(response).get("saved"):
-                    raise ValueError("Server did not acknowledge the event")
+            with urlopen(request, timeout=8) as response:
+                if response.status not in (200, 201):
+                    raise ValueError("Server did not acknowledge the reading")
         except HTTPError as error:
             if error.code not in (400, 413, 422):
                 print(f"Sync pending: HTTP {error.code}", flush=True)
@@ -100,89 +115,60 @@ def send_pending(queue, endpoint, token):
                 queue.execute("DELETE FROM outbox WHERE event_id = ?", (event_id,))
 
 
-def lcd_write(display, event):
-    if not display:
-        return
-    sensors = event["sensors"]
-    if sensors:
-        label = event["outputs"]["identity"]["label"] or event["outputs"]["acidity"]
-        first = f'pH{sensors["ph"]:.1f} EC{sensors["ec25"]:.0f}'
-        second = label
-    else:
-        first, second = "Sensor error", "Check sensors"
-    try:
-        display.cursor_pos = (0, 0)
-        display.write_string(first[:16].ljust(16))
-        display.cursor_pos = (1, 0)
-        display.write_string(second[:16].ljust(16))
-    except (OSError, UnicodeError) as failure:
-        print(f"LCD unavailable: {failure}", flush=True)
-
-
 def main():
+    import argparse
+
     parser = argparse.ArgumentParser()
-    parser.add_argument("--profile", default="calibration.json")
-    parser.add_argument("--model")
-    parser.add_argument("--panel-sample", action="store_true", help="Enable identity for a confirmed known-panel sample")
+    parser.add_argument("--profile", default="/etc/ph-sensor/calibration.json")
     parser.add_argument("--device", default="ph-pi-2b")
-    parser.add_argument("--lcd-address", type=lambda value: int(value, 0))
+    parser.add_argument("--interval", type=float, default=5)
+    parser.add_argument("--queue", default="/var/lib/ph-sensor/outbox.sqlite3")
     parser.add_argument("--once", action="store_true")
-    parser.add_argument("--flush-only", action="store_true")
-    parser.add_argument("--interval", type=float, default=10)
-    parser.add_argument("--queue", default="outbox.sqlite3")
     args = parser.parse_args()
-    if (not re.fullmatch(r"[a-zA-Z0-9_-]{1,48}", args.device) or
-            not math.isfinite(args.interval) or args.interval < 2):
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,48}", args.device) or args.interval < 2:
         parser.error("Use a valid device ID and a sampling interval of at least two seconds")
-    url, token = os.environ.get("PH_API_URL"), os.environ.get("PH_INGEST_TOKEN")
-    if bool(url) != bool(token):
-        parser.error("Set both PH_API_URL and PH_INGEST_TOKEN for synchronization")
-    if url and not url.startswith(("https://", "http://localhost:", "http://127.0.0.1:")):
-        parser.error("Use HTTPS for cloud sync")
-    if args.flush_only and not url:
-        parser.error("--flush-only requires the API URL and token")
+    endpoint = os.environ.get("PH_API_URL")
+    token = os.environ.get("PH_INGEST_TOKEN")
+    if not endpoint or not token:
+        parser.error("Set PH_API_URL and PH_INGEST_TOKEN in /etc/ph-sensor/agent.env")
+    if not endpoint.startswith("https://"):
+        parser.error("Cloud synchronization requires HTTPS")
+
+    profile = load_json(args.profile)
     queue = sqlite3.connect(args.queue)
-    queue.execute("CREATE TABLE IF NOT EXISTS outbox (event_id TEXT PRIMARY KEY, body TEXT NOT NULL, rejected INTEGER)")
-    if args.flush_only:
-        send_pending(queue, url, token)
-        return
-    if args.panel_sample and (not args.model or not args.once):
-        parser.error("Confirm the known panel per sample with --once --panel-sample --model")
-    profile = config(args.profile)
-    valid_profile(profile)
-    model = load_model(args.model, profile) if args.panel_sample else None
-    display = None
-    if args.lcd_address is not None:
-        from RPLCD.i2c import CharLCD
-        try:
-            display = CharLCD("PCF8574", address=args.lcd_address, port=1, cols=16, rows=2)
-        except OSError as failure:
-            print(f"LCD unavailable: {failure}", flush=True)
+    queue.execute(
+        "CREATE TABLE IF NOT EXISTS outbox (event_id TEXT PRIMARY KEY, body TEXT NOT NULL, rejected INTEGER)"
+    )
     hardware = None
     while True:
         event = {
-            "deviceId": args.device, "eventId": str(uuid4()), "calibrationId": profile["calibration_id"],
-            "state": "measured", "sensors": None, "outputs": None,
+            "deviceId": args.device, "eventId": str(uuid4()),
+            "calibrationId": profile.get("calibration_id"), "measuredAt": None,
+            "state": "calibrating", "sensors": None, "outputs": None,
         }
         try:
             if hardware is None:
                 hardware = Sensors(profile)
-            sensors = hardware.read()
-        except (OSError, ValueError) as failure:
+            raw = hardware.read_raw()
+            if calibration_ready(profile):
+                event["sensors"], event["outputs"] = derive(raw, profile)
+                event["state"] = "measured"
+            else:
+                event["sensors"] = {
+                    "ph": None, "ec25": None, "tempC": None, "rgb": None, "raw": raw,
+                }
+        except (OSError, ValueError, KeyError, ZeroDivisionError) as failure:
             if hardware is not None:
-                hardware.bus.close()
+                hardware.close()
                 hardware = None
-            event.update(state="sensor_error", error=(str(failure)[:200] or "Sensor read failed"))
-        else:
-            event.update(sensors=sensors, outputs=outputs_for(sensors, profile, model))
+            event.update(state="sensor_error", sensors=None, outputs=None, error=str(failure)[:200])
         event["measuredAt"] = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-        body = json.dumps(event, ensure_ascii=True, allow_nan=False)
+        body = json.dumps(event, allow_nan=False)
         with queue:
             queue.execute("INSERT INTO outbox (event_id, body) VALUES (?, ?)", (event["eventId"], body))
-        lcd_write(display, event)
+            queue.execute("DELETE FROM outbox WHERE rowid IN (SELECT rowid FROM outbox ORDER BY rowid DESC LIMIT -1 OFFSET 2880)")
         print(body, flush=True)
-        if url:
-            send_pending(queue, url, token)
+        send_pending(queue, endpoint, token)
         if args.once:
             return
         time.sleep(args.interval)

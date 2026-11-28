@@ -1,0 +1,22 @@
+[Unit]
+Description=PH-Sensor live Raspberry Pi telemetry
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=phwom
+SupplementaryGroups=i2c gpio
+EnvironmentFile=/etc/ph-sensor/agent.env
+WorkingDirectory=/opt/ph-sensor/pi
+ExecStartPre=/usr/bin/nm-online -q --timeout=120
+ExecStart=/opt/ph-sensor/pi/.venv/bin/python /opt/ph-sensor/pi/agent.py --profile /etc/ph-sensor/calibration.json --device ph-pi-2b --interval 5 --queue /var/lib/ph-sensor/outbox.sqlite3
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/ph-sensor
+
+[Install]
+WantedBy=multi-user.target

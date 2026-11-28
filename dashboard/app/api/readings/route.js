@@ -21,6 +21,13 @@ const validText = (value, max) => typeof value === "string" && value.trim().leng
 const between = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
 const optionalText = (value, max) => value === null || validText(value, max);
 
+function validRaw(raw) {
+  return raw && between(raw.phVoltage, 0, 3.3) &&
+    between(raw.ntcVoltage, 0, 3.3) &&
+    Array.isArray(raw.colorHz) && raw.colorHz.length === 3 &&
+    raw.colorHz.every((value) => Number.isFinite(value) && value >= 0 && value <= 12000);
+}
+
 function validEvent(event) {
   const { eventId, deviceId, measuredAt, state, sensors, outputs, calibrationId, error } = event ?? {};
   if (typeof eventId !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(eventId) ||
@@ -29,11 +36,16 @@ function validEvent(event) {
     !measuredAt.endsWith("Z") || !between(Date.parse(measuredAt), 0, Date.now() + 300000) ||
     !optionalText(calibrationId, 100)) return false;
   if (state === "sensor_error") return sensors === null && outputs === null && validText(error, 200);
+  if (state === "calibrating") {
+    return sensors && outputs === null && validRaw(sensors.raw) &&
+      sensors.ph === null && sensors.ec25 === null && sensors.tempC === null && sensors.rgb === null;
+  }
   if (state !== "measured" || !sensors || !outputs || !calibrationId) return false;
-  const { ph, ec25, tempC, rgb } = sensors;
+  const { ph, ec25, tempC, rgb, raw } = sensors;
   const { acidity, conductivity, expectedColor, identity } = outputs;
-  return between(ph, 0, 14) && between(ec25, 0, 500000) && between(tempC, -10, 80) &&
-    Array.isArray(rgb) && rgb.length === 3 && rgb.every((value) => Number.isInteger(value) && between(value, 0, 255)) &&
+  return between(ph, 0, 14) && (ec25 === null || between(ec25, 0, 500000)) &&
+    between(tempC, -10, 80) && Array.isArray(rgb) && rgb.length === 3 &&
+    rgb.every((value) => Number.isInteger(value) && between(value, 0, 255)) && validRaw(raw) &&
     ["Acidic", "Neutral", "Alkaline"].includes(acidity) &&
     (conductivity === null || ["Low", "Medium", "High"].includes(conductivity)) &&
     (expectedColor === null || (validText(expectedColor.label, 50) && /^#[0-9a-f]{6}$/i.test(expectedColor.hex))) &&
