@@ -53,14 +53,17 @@ function validEvent(event) {
     (identity.score === null || between(identity.score, 0, 1)) && optionalText(identity.modelVersion, 100);
 }
 
-export async function GET(request) {
-  const deviceId = new URL(request.url).searchParams.get("device");
-  if (deviceId && !/^[a-zA-Z0-9_-]{1,48}$/.test(deviceId)) return reply({ error: "Invalid device" }, 400);
-  if (!storageConfigured()) return reply({ mode: "demo", readings: demoReadings().filter((event) => !deviceId || event.deviceId === deviceId) });
-  if (!authorized(request, "VIEWER_TOKEN")) return reply({ mode: "live", error: "Viewer access required" }, 401);
+const PUBLIC_DEVICE_ID = "ph-pi-2b";
+
+export async function GET() {
+  // Public read-only access is scoped to the project's configured Pi. POST still requires INGEST_TOKEN.
+  if (!storageConfigured()) return reply({
+    mode: "demo",
+    readings: demoReadings().filter((event) => event.deviceId === PUBLIC_DEVICE_ID),
+  });
   try {
     const collection = await readings();
-    const rows = await collection.find(deviceId ? { deviceId } : {}, { projection: { _id: 0 } })
+    const rows = await collection.find({ deviceId: PUBLIC_DEVICE_ID }, { projection: { _id: 0 } })
       .sort({ measuredAt: -1, receivedAt: -1 }).limit(120).toArray();
     return reply({ mode: "live", readings: rows });
   } catch (error) {

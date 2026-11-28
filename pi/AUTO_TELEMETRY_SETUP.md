@@ -50,7 +50,7 @@ sudo journalctl -u ph-sensor-agent -f
 
 On future boots, systemd waits for NetworkManager to report an online network and starts the agent automatically. If the Wi-Fi or site is temporarily unreachable, the Pi stores events locally and retries them.
 
-Open https://ph-sensor-mongodb.vercel.app/. In the live monitor, enter the Vercel `VIEWER_TOKEN`. It is separate from the Pi's `INGEST_TOKEN`. The expected device ID is `ph-pi-2b`; a reading should have a fresh timestamp and show either raw calibration inputs or calibrated measurements.
+Open https://ph-sensor-mongodb.vercel.app/. The live page automatically reads the public, read-only feed for device `ph-pi-2b`; no viewer token or device ID entry is needed. The Pi's `INGEST_TOKEN` remains private on the Pi and is still required for uploads. A reading should appear with a fresh timestamp and show either raw calibration inputs or calibrated measurements.
 
 ## Diagnostics
 
