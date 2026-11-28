@@ -21,11 +21,15 @@ const validText = (value, max) => typeof value === "string" && value.trim().leng
 const between = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
 const optionalText = (value, max) => value === null || validText(value, max);
 
-function validRaw(raw) {
-  return raw && between(raw.phVoltage, 0, 3.3) &&
-    between(raw.ntcVoltage, 0, 3.3) &&
-    Array.isArray(raw.colorHz) && raw.colorHz.length === 3 &&
-    raw.colorHz.every((value) => Number.isFinite(value) && value >= 0 && value <= 12000);
+function validRaw(raw, allowMissing = false) {
+  if (!raw) return false;
+  const { phVoltage, ntcVoltage, colorHz } = raw;
+  const validVoltage = (value) => between(value, 0, 3.3) || (allowMissing && value === null);
+  const validColor = Array.isArray(colorHz) && colorHz.length === 3 &&
+    colorHz.every((value) => between(value, 0, 12000));
+  return validVoltage(phVoltage) && validVoltage(ntcVoltage) &&
+    (validColor || (allowMissing && colorHz === null)) &&
+    !(phVoltage === null && ntcVoltage === null && colorHz === null);
 }
 
 function validEvent(event) {
@@ -37,7 +41,7 @@ function validEvent(event) {
     !optionalText(calibrationId, 100)) return false;
   if (state === "sensor_error") return sensors === null && outputs === null && validText(error, 200);
   if (state === "calibrating") {
-    return sensors && outputs === null && validRaw(sensors.raw) &&
+    return sensors && outputs === null && validRaw(sensors.raw, true) &&
       sensors.ph === null && sensors.ec25 === null && sensors.tempC === null && sensors.rgb === null;
   }
   if (state !== "measured" || !sensors || !outputs || !calibrationId) return false;
