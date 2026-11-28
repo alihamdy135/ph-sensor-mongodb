@@ -93,11 +93,25 @@ class Sensors:
         ]
 
     def read_raw(self):
-        return {
-            "phVoltage": round(self.adc_voltage(int(self.profile.get("ph_channel", 0))), 5),
-            "ntcVoltage": round(self.adc_voltage(int(self.profile.get("ntc_channel", 1))), 5),
-            "colorHz": [round(value, 1) for value in self.color_frequencies()],
-        }
+        raw = {"phVoltage": None, "ntcVoltage": None, "colorHz": None}
+        for field, setting, default in (
+            ("phVoltage", "ph_channel", 0),
+            ("ntcVoltage", "ntc_channel", 1),
+        ):
+            channel = self.profile.get(setting, default)
+            if channel is None:
+                continue
+            try:
+                raw[field] = round(self.adc_voltage(int(channel)), 5)
+            except (OSError, ValueError) as failure:
+                print(f"{field} unavailable: {failure}", flush=True)
+        try:
+            raw["colorHz"] = [round(value, 1) for value in self.color_frequencies()]
+        except (OSError, ValueError, RuntimeError) as failure:
+            print(f"colorHz unavailable: {failure}", flush=True)
+        if all(value is None for value in raw.values()):
+            raise ValueError("No sensor inputs available; check the Pi service logs")
+        return raw
 
     def close(self):
         try:
