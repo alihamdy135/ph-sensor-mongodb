@@ -134,7 +134,9 @@ export default function SensorMonitor() {
     </section>
 
 
-    {latest?.error && <p className="notice" role="alert">{latest.error}</p>}
+    {latest?.error && !latest.error.startsWith("ADS1115 A0 is above 3.25 V") && (
+      <p className="notice" role="alert">{latest.error}</p>
+    )}
     {latest?.state === "calibrating" && <section className="panel notice" role="status">
       <h2>Live raw inputs received</h2>
       <p>The Pi is connected. Add the sensor calibration values on the Pi to show pH, temperature, and normalized color.</p>
