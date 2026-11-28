@@ -104,7 +104,7 @@ export default function SensorMonitor() {
           setCheckedAt(Date.now());
         }
       } finally {
-        if (!controller.signal.aborted) timer = setTimeout(refresh, 10000);
+        if (!controller.signal.aborted) timer = setTimeout(refresh, 5000);
       }
     }
     refresh();
