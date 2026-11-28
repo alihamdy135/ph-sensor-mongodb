@@ -116,6 +116,9 @@ export default function SensorMonitor() {
   const stale = latest && checkedAt - Date.parse(latest.measuredAt) > 60000;
   const raw = latest?.sensors?.raw;
   const partial = raw && [raw.phVoltage, raw.ntcVoltage, raw.colorHz].some((value) => value == null);
+  const rawReading = latest?.state === "measured" ? undefined : trendRows.find((row) => row.sensors?.raw);
+  const displayedRaw = rawReading?.sensors.raw;
+  const pastRaw = rawReading && (rawReading !== latest || stale || Boolean(error));
   const state = error || (stale ? "Stale reading"
     : latest?.state === "sensor_error" ? "Sensor error"
     : latest?.state === "calibrating" ? (partial ? "Receiving partial readings" : "Calibration required")
@@ -140,14 +143,13 @@ export default function SensorMonitor() {
     {latest?.error && !latest.error.startsWith("ADS1115 A0 is above 3.25 V") && (
       <p className="notice" role="alert">{latest.error}</p>
     )}
-    {!stale && latest?.state === "calibrating" && <section className="panel notice" role="status">
-      <h2>Live raw inputs received</h2>
-      <p>{partial ? "The Pi sent the available raw inputs. Missing channels are marked unavailable."
-        : "Check the calibration profile on the Pi to show pH, temperature, and normalized color."}</p>
+    {rawReading && <section className="panel notice" aria-label="Raw sensor readings">
+      <h2>{pastRaw ? "Last raw sensor readings" : "Live raw sensor readings"}</h2>
+      <p>Measured <time dateTime={rawReading.measuredAt}>{new Date(rawReading.measuredAt).toLocaleString()}</time>{pastRaw ? " · Historical" : ""}</p>
       <dl>
-        <div><dt>pH input, ADS1115 A0</dt><dd>{raw?.phVoltage == null ? "Unavailable" : `${raw.phVoltage} V`}</dd></div>
-        <div><dt>NTC input, ADS1115 A1</dt><dd>{raw?.ntcVoltage == null ? "Unavailable" : `${raw.ntcVoltage} V`}</dd></div>
-        <div><dt>TCS3200 red / green / blue</dt><dd>{raw?.colorHz ? `${raw.colorHz.join(" / ")} Hz` : "Unavailable"}</dd></div>
+        <div><dt>pH input, ADS1115 A0</dt><dd>{displayedRaw?.phVoltage == null ? "Unavailable" : `${displayedRaw.phVoltage} V`}</dd></div>
+        <div><dt>NTC input, ADS1115 A1</dt><dd>{displayedRaw?.ntcVoltage == null ? "Unavailable" : `${displayedRaw.ntcVoltage} V`}</dd></div>
+        <div><dt>TCS3200 red / green / blue</dt><dd>{displayedRaw?.colorHz ? `${displayedRaw.colorHz.join(" / ")} Hz` : "Unavailable"}</dd></div>
       </dl>
     </section>}
 
