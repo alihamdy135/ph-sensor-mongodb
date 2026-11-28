@@ -87,19 +87,19 @@ export async function GET(request) {
     const page = records.slice(0, PAGE_SIZE);
     const last = page.at(-1);
     const nextCursor = records.length > PAGE_SIZE ? `${last.measuredAt.getTime()}|${last._id}` : null;
-    const readings = page.map(({ _id, ...event }) => event);
+    const historyRows = page.map(({ _id, ...event }) => event);
     const latestBySensor = {};
     if (!cursor) {
       await Promise.all(Object.entries(sensorFields).map(async ([key, [calibrated, raw, type]]) => {
         const rawKey = raw.split(".").at(-1);
-        const recent = readings.find((row) => row.sensors?.[key] != null || row.sensors?.raw?.[rawKey] != null);
+        const recent = historyRows.find((row) => row.sensors?.[key] != null || row.sensors?.raw?.[rawKey] != null);
         latestBySensor[key] = recent ?? await collection.findOne({
           deviceId: PUBLIC_DEVICE_ID,
           $or: [{ [calibrated]: { $type: type } }, { [raw]: { $type: type } }],
         }, { sort: historyOrder, projection: { _id: 0 } });
       }));
     }
-    return reply({ mode: "live", readings, nextCursor, latestBySensor });
+    return reply({ mode: "live", readings: historyRows, nextCursor, latestBySensor });
   } catch (error) {
     console.error("Reading query failed", error.code);
     return reply({ mode: "live", error: "Storage unavailable" }, 503);
