@@ -1,34 +1,21 @@
 # PH Sensor
 
-This project combines pH, conductivity, temperature and reagent color in a single instrument. The Raspberry Pi 2 Model B runs the measurement pipeline and updates the local LCD. The cloud keeps reading history and the Next.js dashboard shows live telemetry and device status. The model estimates a compound match for a predefined panel of aqueous, single-compound samples measured with the same protocol.
+The current hardware prototype uses a Raspberry Pi 2 Model B, an analog pH interface connected through an ADS1115, a waterproof 10 kΩ NTC temperature probe, and the photographed TCS3200-style color board. The Pi sends readings to the Next.js API and MongoDB, and the website shows live device telemetry. The monitor is the home page; the manual compound screen remains at `/simulation`.
 
-## Workflow
+The current sensor set has no electrical-conductivity probe. Conductivity is therefore unavailable, and compound identity is intentionally inactive until a model is trained and validated on measured data from this exact sensor setup. The current web connection can display raw calibration inputs first, then calibrated pH, temperature, and color after the calibration profile is completed on the Pi.
+
+## Automatic Pi-to-website flow
 
 ```mermaid
 flowchart TD
-    A["Known reference solutions"] --> B["Calibrated sensor dataset"]
-    B --> C["Kaggle grouped training and holdout"]
-    C -->|"Accuracy and balanced accuracy at least 85%"| D["Pi model JSON"]
-    E["pH, EC, temperature and RGB"] --> F["Pi calibration and validation"]
-    D --> G["Known-panel inference"]
-    F --> G
-    F --> H["pH rule, EC band and indicator chart"]
-    G --> I["LCD and durable SQLite outbox"]
-    H --> I
-    I --> J["Vercel API"]
-    J --> K["MongoDB history"]
-    K --> L["Next.js dashboard"]
+    A["Pi boots and joins Wi-Fi"] --> B["Sensor agent reads pH, NTC and color every 5 s"]
+    B --> C["HTTPS API and MongoDB"]
+    C --> D["Live website monitor refreshes every 5 s"]
+    B --> E["SQLite queue retries during network loss"]
+    E --> C
 ```
 
-| Output | Implementation |
-| --- | --- |
-| Acidic, neutral or alkaline | Calibrated pH, using a neutral center and uncertainty band set for the lab protocol |
-| Low, medium or high EC | Two documented project cutoffs in µS/cm referenced to 25 °C |
-| Expected indicator color | Lookup from the exact reagent manufacturer’s chart |
-| Observed indicator color | Calibrated RGB in the actual optical chamber |
-| Candidate compound name | Edge model for the known study panel. Low score and out-of-range results return no match. |
-
-pH and EC can overlap across compounds and concentrations. Indicator color primarily tracks acidity. The project can test whether those signals distinguish the selected panel under controlled conditions. Identity remains inactive for general water samples. For extremely acidic or strongly alkaline water, validate the EC temperature correction against your reference instrument before using the measurements.
+See [automatic telemetry setup](pi/AUTO_TELEMETRY_SETUP.md) for wiring safety, token configuration, calibration, boot startup, and diagnostics.
 
 ## Dataset and Kaggle
 
