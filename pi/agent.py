@@ -150,14 +150,17 @@ def main():
             if hardware is None:
                 hardware = Sensors(profile)
             raw = hardware.read_raw()
-            if calibration_ready(profile):
-                event["sensors"], event["outputs"] = derive(raw, profile)
-                event["state"] = "measured"
-            else:
-                event["sensors"] = {
-                    "ph": None, "ec25": None, "tempC": None, "rgb": None, "raw": raw,
-                }
-        except (OSError, ValueError, KeyError, ZeroDivisionError) as failure:
+            event["sensors"] = {
+                "ph": None, "ec25": None, "tempC": None, "rgb": None, "raw": raw,
+            }
+            if all(value is not None for value in raw.values()) and calibration_ready(profile):
+                try:
+                    event["sensors"], event["outputs"] = derive(raw, profile)
+                except (ValueError, KeyError, ZeroDivisionError) as failure:
+                    print(f"Sending raw inputs: {failure}", flush=True)
+                else:
+                    event["state"] = "measured"
+        except (OSError, ValueError, KeyError, RuntimeError, ZeroDivisionError) as failure:
             if hardware is not None:
                 hardware.close()
                 hardware = None
