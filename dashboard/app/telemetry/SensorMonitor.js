@@ -114,9 +114,12 @@ export default function SensorMonitor() {
   const color = rgbColor(rgb);
   const trendRows = latest ? visible.filter((row) => row.deviceId === latest.deviceId) : [];
   const stale = latest && checkedAt - Date.parse(latest.measuredAt) > 60000;
-  const state = error || (latest?.state === "sensor_error" ? "Sensor error"
-    : latest?.state === "calibrating" ? "Calibration required"
-    : stale ? "Stale reading" : latest ? "Receiving readings" : data.mode ? "Waiting for device" : "Connecting");
+  const raw = latest?.sensors?.raw;
+  const partial = raw && [raw.phVoltage, raw.ntcVoltage, raw.colorHz].some((value) => value == null);
+  const state = error || (stale ? "Stale reading"
+    : latest?.state === "sensor_error" ? "Sensor error"
+    : latest?.state === "calibrating" ? (partial ? "Receiving partial readings" : "Calibration required")
+    : latest ? "Receiving readings" : data.mode ? "Waiting for device" : "Connecting");
   const healthy = !error && !stale && latest?.state === "measured";
 
   return <main className="workspace">
@@ -137,13 +140,14 @@ export default function SensorMonitor() {
     {latest?.error && !latest.error.startsWith("ADS1115 A0 is above 3.25 V") && (
       <p className="notice" role="alert">{latest.error}</p>
     )}
-    {latest?.state === "calibrating" && <section className="panel notice" role="status">
+    {!stale && latest?.state === "calibrating" && <section className="panel notice" role="status">
       <h2>Live raw inputs received</h2>
-      <p>The Pi is connected. Add the sensor calibration values on the Pi to show pH, temperature, and normalized color.</p>
+      <p>{partial ? "The Pi sent the available raw inputs. Missing channels are marked unavailable."
+        : "Check the calibration profile on the Pi to show pH, temperature, and normalized color."}</p>
       <dl>
-        <div><dt>pH input, ADS1115 A0</dt><dd>{latest.sensors?.raw?.phVoltage ?? "—"} V</dd></div>
-        <div><dt>NTC input, ADS1115 A1</dt><dd>{latest.sensors?.raw?.ntcVoltage ?? "—"} V</dd></div>
-        <div><dt>TCS3200 red / green / blue</dt><dd>{latest.sensors?.raw?.colorHz?.join(" / ") ?? "—"} Hz</dd></div>
+        <div><dt>pH input, ADS1115 A0</dt><dd>{raw?.phVoltage == null ? "Unavailable" : `${raw.phVoltage} V`}</dd></div>
+        <div><dt>NTC input, ADS1115 A1</dt><dd>{raw?.ntcVoltage == null ? "Unavailable" : `${raw.ntcVoltage} V`}</dd></div>
+        <div><dt>TCS3200 red / green / blue</dt><dd>{raw?.colorHz ? `${raw.colorHz.join(" / ")} Hz` : "Unavailable"}</dd></div>
       </dl>
     </section>}
 
@@ -185,7 +189,7 @@ export default function SensorMonitor() {
           {visible.slice(0, 10).map((row) => <tr key={`${row.deviceId}-${row.eventId}`}>
             <td>{new Date(row.measuredAt).toLocaleString()}</td><td>{row.deviceId}</td><td>{metricValue(row.sensors?.ph, 2)}</td>
             <td><ReadingColor rgb={row.sensors?.rgb} /></td><td>{metricValue(row.sensors?.tempC, 1)}</td>
-            <td>{row.outputs?.acidity ?? "Sensor error"}</td>
+            <td>{row.outputs?.acidity ?? (row.state === "calibrating" ? "Raw inputs" : "Sensor error")}</td>
             <td>{row.outputs?.expectedColor?.label ?? "—"}</td>
             <td>{row.outputs?.identity?.label ?? "—"}</td>
           </tr>)}
