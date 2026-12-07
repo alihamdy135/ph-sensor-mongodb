@@ -24,6 +24,15 @@ function ReadingColor({ rgb }) {
 
 const channels = ["Red", "Green", "Blue"];
 const channelColors = ["#ff777f", "#81e69a", "#92b8ff"];
+
+function FrequencyReading({ frequencies }) {
+  if (!Array.isArray(frequencies) || frequencies.length !== 3) return "—";
+  return <span>{frequencies.map((value, index) =>
+    <span key={channels[index]} style={{ color: channelColors[index], marginRight: "0.65em", whiteSpace: "nowrap" }}>
+      {channels[index][0]} {metricValue(value, 1)} Hz
+    </span>)}</span>;
+}
+
 const valueList = (row, metric, raw) => {
   const value = raw ? row?.sensors?.raw?.[metric.rawKey] : row?.sensors?.[metric.key];
   return Array.isArray(value) && value.length === 3 && value.every(Number.isFinite)
@@ -133,9 +142,10 @@ export default function SensorMonitor() {
   const partial = raw && [raw.phVoltage, raw.ntcVoltage, raw.colorHz].some((value) => value == null);
   const state = error || (stale ? "Stale reading"
     : latest?.state === "sensor_error" ? "Sensor error"
-    : latest?.state === "calibrating" ? (partial ? "Receiving partial readings" : "Calibration required")
+    : latest?.state === "calibrating" ? (partial ? "Receiving partial readings" : "No converted readings")
+    : latest?.state === "estimated" ? "Receiving scaled estimates"
     : latest ? "Receiving readings" : data.mode ? "Waiting for device" : "Connecting");
-  const healthy = !error && !stale && latest?.state === "measured";
+  const healthy = !error && !stale && ["measured", "estimated"].includes(latest?.state);
 
   return <main className="workspace">
     <SiteHeader active="monitor" />
@@ -143,7 +153,7 @@ export default function SensorMonitor() {
       <div>
         <p className="eyebrow">Device telemetry</p>
         <h1>Compound monitor</h1>
-        <p>Follow pH, measured color and temperature readings from the Raspberry Pi.</p>
+        <p>Live Raspberry Pi readings. pH and temperature use uncalibrated linear estimates; color is shown as R/G/B frequency.</p>
       </div>
       <div className="device-status" role="status">
         <span aria-hidden="true" className={healthy ? "status-dot online" : "status-dot"} />
@@ -167,7 +177,9 @@ export default function SensorMonitor() {
           <h2>{metric.label}</h2>
           {value && (metric.key === "rgb" ? <ReadingColor rgb={value} /> :
             <strong>{metricValue(value[0], metric.digits)} {metric.unit}</strong>)}
-          {!value && <span className="detail">{rawAvailable ? "Calibration needed" : "No reading available"}</span>}
+          {!value && metric.key === "rgb" && rawAvailable && <FrequencyReading frequencies={rawAvailable} />}
+          {!value && metric.key !== "rgb" && <span className="detail">{rawAvailable ? "No converted reading" : "No reading available"}</span>}
+          {reading?.state === "estimated" && metric.key !== "rgb" && <span className="detail">Uncalibrated linear estimate</span>}
           {reading && <span className="detail">{historical ? "Last available · " : ""}<time dateTime={reading.measuredAt}>{new Date(reading.measuredAt).toLocaleString()}</time></span>}
         </article>;
       })}
@@ -177,7 +189,7 @@ export default function SensorMonitor() {
       <section className="panel trends">
         <h2>Measurement history</h2>
         <div className="tabs" role="group" aria-label="History measurement">{metrics.map((metric) => <button type="button" aria-pressed={selected.key === metric.key} onClick={() => setSelected(metric)} key={metric.key}>{metric.label}</button>)}</div>
-        {selected.key !== "rgb" && !historyRows.some((row) => valueList(row, selected, false)) && <p className="detail">No calibrated {selected.label} readings yet. Calibration is needed before this sensor can report {selected.label.toLowerCase()}.</p>}
+        {selected.key !== "rgb" && !historyRows.some((row) => valueList(row, selected, false)) && <p className="detail">No {selected.label} readings on this page yet. New scaled estimates will appear after the Pi uploads its next reading.</p>}
         {selected.key === "rgb" && <p className="detail">{channels.map((channel, i) =>
           <span key={channel} style={{ color: channelColors[i], marginRight: "1em" }}>{channel}</span>)}</p>}
         <Trend points={historyRows} metric={selected} raw={chartUsesRaw} bars={false} />
@@ -210,7 +222,7 @@ export default function SensorMonitor() {
             <td><ReadingColor rgb={row.sensors?.rgb} /></td>
             <td>{row.sensors?.tempC != null ? metricValue(row.sensors.tempC, 1) : row.sensors?.raw?.ntcVoltage != null ? "Needs calibration" : "—"}</td>
             <td>{row.sensors?.raw?.colorHz?.join(" / ") ?? "—"}</td>
-            <td>{row.outputs?.acidity ?? (row.state === "calibrating" ? "Needs calibration" : row.state === "sensor_error" ? "Sensor error" : "—")}</td>
+            <td>{row.outputs?.acidity ?? (row.state === "estimated" ? "Scaled estimate" : row.state === "calibrating" ? "No converted reading" : row.state === "sensor_error" ? "Sensor error" : "—")}</td>
             <td>{row.outputs?.expectedColor?.label ?? "—"}</td>
             <td>{row.outputs?.identity?.label ?? "—"}</td>
           </tr>)}
