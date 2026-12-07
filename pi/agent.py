@@ -132,7 +132,6 @@ def send_pending(queue, endpoint, token):
             with queue:
                 queue.execute("DELETE FROM outbox WHERE event_id = ?", (event_id,))
             print(f"Uploaded event {event_id}", flush=True)
-            print(f"Uploaded event {event_id}", flush=True)
 
 
 def main():
