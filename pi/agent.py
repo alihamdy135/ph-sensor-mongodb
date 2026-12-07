@@ -122,13 +122,6 @@ def send_pending(queue, endpoint, token):
             with queue:
                 queue.execute("UPDATE outbox SET rejected = ? WHERE event_id = ?", (error.code, event_id))
             print(f"Sync rejected event {event_id}: HTTP {error.code}", flush=True)
-        except HTTPError as error:
-            if error.code not in (400, 413, 422):
-                print(f"Sync pending: HTTP {error.code}", flush=True)
-                break
-            with queue:
-                queue.execute("UPDATE outbox SET rejected = ? WHERE event_id = ?", (error.code, event_id))
-            print(f"Sync rejected event {event_id}: HTTP {error.code}", flush=True)
         except URLError as error:
             print(f"Sync pending: {error.reason}", flush=True)
             break
@@ -138,6 +131,7 @@ def send_pending(queue, endpoint, token):
         else:
             with queue:
                 queue.execute("DELETE FROM outbox WHERE event_id = ?", (event_id,))
+            print(f"Uploaded event {event_id}", flush=True)
             print(f"Uploaded event {event_id}", flush=True)
 
 
