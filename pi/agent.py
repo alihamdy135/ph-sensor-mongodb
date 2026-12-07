@@ -88,6 +88,21 @@ def derive(raw, profile):
     }
 
 
+def derive_scaled(raw):
+    """Map 0–3.3 V to display-only pH and temperature estimates."""
+    ph_voltage = raw["phVoltage"]
+    ntc_voltage = raw["ntcVoltage"]
+    if ph_voltage is None or ntc_voltage is None:
+        return None
+    return {
+        "ph": round(ph_voltage * 14 / 3.3, 3),
+        "ec25": None,
+        "tempC": round(ntc_voltage * 100 / 3.3, 2),
+        "rgb": None,
+        "raw": raw,
+    }
+
+
 def send_pending(queue, endpoint, token):
     rows = queue.execute(
         "SELECT event_id, body FROM outbox WHERE rejected IS NULL ORDER BY rowid LIMIT 20"
@@ -107,12 +122,23 @@ def send_pending(queue, endpoint, token):
             with queue:
                 queue.execute("UPDATE outbox SET rejected = ? WHERE event_id = ?", (error.code, event_id))
             print(f"Sync rejected event {event_id}: HTTP {error.code}", flush=True)
-        except (URLError, OSError, ValueError):
-            print("Sync pending: connection or server response unavailable", flush=True)
+        except HTTPError as error:
+            if error.code not in (400, 413, 422):
+                print(f"Sync pending: HTTP {error.code}", flush=True)
+                break
+            with queue:
+                queue.execute("UPDATE outbox SET rejected = ? WHERE event_id = ?", (error.code, event_id))
+            print(f"Sync rejected event {event_id}: HTTP {error.code}", flush=True)
+        except URLError as error:
+            print(f"Sync pending: {error.reason}", flush=True)
+            break
+        except (OSError, ValueError) as error:
+            print(f"Sync pending: {error}", flush=True)
             break
         else:
             with queue:
                 queue.execute("DELETE FROM outbox WHERE event_id = ?", (event_id,))
+            print(f"Uploaded event {event_id}", flush=True)
 
 
 def main():
@@ -160,6 +186,10 @@ def main():
                     print(f"Sending raw inputs: {failure}", flush=True)
                 else:
                     event["state"] = "measured"
+            elif raw.get("phVoltage") is not None and raw.get("ntcVoltage") is not None:
+                # Display-only linear estimates, explicitly marked uncalibrated.
+                event["sensors"] = derive_scaled(raw)
+                event["state"] = "estimated"
         except (OSError, ValueError, KeyError, RuntimeError, ZeroDivisionError) as failure:
             if hardware is not None:
                 hardware.close()
