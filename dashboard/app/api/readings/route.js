@@ -44,6 +44,11 @@ function validEvent(event) {
     return sensors && outputs === null && validRaw(sensors.raw, true) &&
       sensors.ph === null && sensors.ec25 === null && sensors.tempC === null && sensors.rgb === null;
   }
+  if (state === "estimated") {
+    return sensors && outputs === null && validRaw(sensors.raw, true) &&
+      between(sensors.ph, 0, 14) && sensors.ec25 === null &&
+      between(sensors.tempC, 0, 100) && sensors.rgb === null;
+  }
   if (state !== "measured" || !sensors || !outputs || !calibrationId) return false;
   const { ph, ec25, tempC, rgb, raw } = sensors;
   const { acidity, conductivity, expectedColor, identity } = outputs;
