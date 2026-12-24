@@ -90,7 +90,7 @@ function Trend({ points, metric, raw, bars, colorReferences = [] }) {
 export default function SensorMonitor() {
   const [data, setData] = useState({ mode: null, readings: [] });
   const [error, setError] = useState("");
-  const [selected, setSelected] = useState(metrics[1]);
+  const [selected, setSelected] = useState(metrics[2]);
   const [archive, setArchive] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
@@ -105,7 +105,11 @@ export default function SensorMonitor() {
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(COLOR_PH_CALIBRATION_KEY) || "[]");
-      if (Array.isArray(saved)) setColorReferences(saved);
+      if (Array.isArray(saved)) setColorReferences(saved.filter((reference) =>
+        typeof reference?.id === "string" && typeof reference?.label === "string" &&
+        Number.isFinite(reference?.ph) && reference.ph >= 0 && reference.ph <= 14 &&
+        Array.isArray(reference?.colorHz) && reference.colorHz.length === 3 &&
+        reference.colorHz.every((value) => Number.isFinite(value) && value >= 0)));
     } catch {
       setColorReferences([]);
     }
@@ -145,8 +149,8 @@ export default function SensorMonitor() {
   const page = archive.at(-1) ?? data;
   const historyRows = page.readings;
   const chartUsesRaw = selected.key === "rgb";
-  const referenceRows = visible.filter((row) =>
-    Array.isArray(row.sensors?.raw?.colorHz) && row.sensors.raw.colorHz.length === 3);
+  const referenceRows = [...visible, ...archive.flatMap((historyPage) => historyPage.readings ?? [])]
+    .filter((row) => Array.isArray(row.sensors?.raw?.colorHz) && row.sensors.raw.colorHz.length === 3);
   const colorPhEstimate = estimateColorPh(latest?.sensors?.raw?.colorHz, colorReferences);
   const uniqueReferencePh = distinctPhCount(colorReferences);
 
