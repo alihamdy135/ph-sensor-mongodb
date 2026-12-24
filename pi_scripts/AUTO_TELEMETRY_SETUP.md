@@ -20,7 +20,7 @@ From an authenticated checkout of this repository on the Pi, with Wi-Fi connecte
 
 ```bash
 cd ph-sensor-mongodb
-sudo bash pi/install_pi_agent.sh
+sudo bash pi_scripts/install_pi_agent.sh
 ```
 
 The installer adds the Python sensor reader and systemd service. Edit `/etc/ph-sensor/agent.env` and set the ingest token from the Vercel project's server environment variables. Keep that value only on the Pi. Do not use the viewer token here.

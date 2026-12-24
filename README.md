@@ -1,116 +1,45 @@
 # PH Sensor
 
-The current hardware prototype uses a Raspberry Pi 2 Model B, an analog pH interface connected through an ADS1115, a waterproof 10 kΩ NTC temperature probe, and the photographed TCS3200-style color board. The Pi sends readings to the Next.js API and MongoDB, and the website shows live device telemetry. The monitor is the home page; the manual compound screen remains at `/simulation`.
+PH Sensor is a Raspberry Pi water-measurement prototype. It reads a pH interface and a 10 kΩ NTC temperature probe through an ADS1115, and reads a TCS3200-style optical color sensor through GPIO. The Pi agent sends timestamped readings to a Next.js API over HTTPS. The API stores history in MongoDB, and the website shows the live monitor and past readings.
 
-The current sensor set has no electrical-conductivity probe. Conductivity is therefore unavailable, and compound identity is intentionally inactive until a model is trained and validated on measured data from this exact sensor setup. The current web connection can display raw calibration inputs first, then calibrated pH, temperature, and color after the calibration profile is completed on the Pi.
-
-## Automatic Pi-to-website flow
+## System flow
 
 ```mermaid
 flowchart TD
-    A["Pi boots and joins Wi-Fi"] --> B["Sensor agent reads pH, NTC and color every 5 s"]
-    B --> C["HTTPS API and MongoDB"]
-    C --> D["Live website monitor refreshes every 5 s"]
-    B --> E["SQLite queue retries during network loss"]
-    E --> C
+  S["pH, NTC and color sensors"] --> P["Raspberry Pi 2B and sensor agent"]
+  P --> Q["Local SQLite retry queue"]
+  Q --> A["Next.js telemetry API"]
+  A --> M["MongoDB reading history"]
+  M --> W["Live dashboard and graphs"]
+  T["Measured-data training notebook"] --> P
 ```
 
-See [automatic telemetry setup](pi/AUTO_TELEMETRY_SETUP.md) for wiring safety, token configuration, calibration, boot startup, and diagnostics.
+The ADS1115 is detected at I²C address `0x48`: pH board output goes to A0 through a safe divider, and the NTC divider midpoint goes to A1. The TCS3200-style module provides red, green and blue frequency readings on GPIO. Keep all Pi GPIO and ADC inputs within the 3.3 V supply rails; see the Pi setup guide before wiring.
 
-## Dataset and Kaggle
+The current hardware does not include an EC probe. Conductivity is therefore unavailable. The Pi dashboard can show raw inputs until the calibration profile is completed. Compound identification remains disabled until a model is trained and validated with labeled samples from this exact hardware setup. Simulated/manual predictions are not measured sensor results.
 
-Use the public [freshwater dataset](https://www.kaggle.com/datasets/naiborhujosua/predict-the-quality-of-freshwater) for exploration or its own Target prediction using a separate workspace notebook. It has pH, EC, water temperature and a water-color column. The included `Freshwater_Benchmark.ipynb` compares three-sensor candidates on that public target. Its Markdown cites earlier logistic-regression results of 51.81% accuracy and 51.45% balanced accuracy, with 69.65% accuracy for the majority-class baseline. These are historical figures reported in the source, with no run output bundled for independent verification. The original target and color category do not supply ground-truth compound names or indicator RGB.
+## Repository layout
 
-Train the deployment model on your own hardware data. Copy `ph_sensor_lab.example.csv` to `ph_sensor_lab.csv` for the dataset header or use the collection command below. Start with a fixed panel of dilute, supervisor-approved single-compound solutions. The notebook defaults to acetic acid, citric acid, sodium bicarbonate and sodium carbonate. Establish the candidate set and concentration range in advance. Include overlapping concentrations and vary measurement order and temperature independently of class. Put every class in every session and use independent sample preparations. Aim for 15–20 or more separate sessions with multiple concentrations per class. Use repeated instrument readings for stability or repeatability and export one finalized observation per preparation. Record actual preparation identity before measurement and retain the reference log. Retain blanks, mixtures, and out-of-panel compounds as an optional independent challenge.
+| Folder | Purpose |
+| --- | --- |
+| [`model_training/`](model_training/README.md) | Main pH model notebook, freshwater benchmark notebook, and lab CSV template. |
+| [`pi_scripts/`](pi_scripts/README.md) | Raspberry Pi agent, sensor driver, calibration/collection tools, installer, service unit and setup guide. |
+| [`backend_frontend/`](backend_frontend/README.md) | Next.js frontend and telemetry API; MongoDB persistence is handled by the API. |
 
-1. Create a **private** Kaggle dataset containing your populated `ph_sensor_lab.csv`. Import `PH_Sensor_Kaggle.ipynb`, attach that dataset and use CPU.
-2. Update `PANEL` to match your preregistered labels and set `LAB_CSV` if Kaggle mounts multiple matching filenames. Leave `RUN_MODE = "measured"` for evaluation.
-3. Run all cells. The notebook compares model families on development sessions and evaluates the exact Pi inference on unseen sessions. Read `metrics.json`, `confusion_matrix.csv`, `split_assignments.csv`, and `test_predictions.csv`.
-4. Download `ph_sensor_model.json` if the held-out accuracy and balanced accuracy both reach 85%. Abstentions count as errors in the main score. If the target is missed, examine errors and collect a fresh holdout for any next round. For stronger evidence, repeat with different days, operators and instruments. Report coverage and the number of test sessions alongside the score.
+## Start the website locally
 
-For local training, install `numpy pandas scikit-learn jupyter`, open `PH_Sensor_Kaggle.ipynb` from this project directory, and run all cells with a populated `ph_sensor_lab.csv`. To point at a different measured dataset, set `PH_LAB_CSV` before launching Jupyter. Set `PH_RUN_MODE=smoke` to verify the pipeline locally with generated fixtures. Smoke results are stored separately and produce no release model.
-
-## Raspberry Pi 2 Model B wiring
-
-This kit assumes Atlas EZO-pH and Atlas EZO-EC circuits in I²C mode on compatible isolated carriers, a waterproof DS18B20, an Adafruit-compatible TCS34725 color breakout, and an optional HD44780 16×2 LCD with a PCF8574 backpack. The Pi 2B uses Ethernet for the simplest connection. Use Raspberry Pi OS Lite for your board revision and follow the exact breakout/carrier wiring diagrams.
-
-| Connection | Pi 2B pins or bus | Notes |
-| --- | --- | --- |
-| I²C SDA / SCL | Physical 3 / 5, GPIO2 / GPIO3 | pH 0x63, EC 0x64, RGB 0x29. Match the Pi-side logic to 3.3 V. |
-| DS18B20 data | Physical 7, GPIO4 | Use powered 3.3 V mode and a 4.7 kΩ pull-up from data to 3.3 V unless the module provides one. |
-| 3.3 V and ground | Physical 1 and 6 | For the DS18B20 and 3.3 V–compatible bus side. Follow carrier power specifications. |
-| LCD backpack | Same I²C bus, address varies | A 5 V backpack that pulls SDA/SCL to 5 V requires a bidirectional I²C level shifter. Confirm address independently. |
-
-Switch EZO circuits to I²C mode per their manuals. Keep probe circuits electrically isolated and use separate untreated sample aliquots for pH and EC, plus a fixed-path cuvette with the indicator for optical readings. Keep the aliquots at the same temperature. Use the same handling and measurement protocol for training and on the Pi. An analog pH or EC module needs a suitable analog front end, 3.3 V-safe ADC and a different driver. Never connect a bare pH electrode or a 5 V analog signal directly to GPIO.
+Use Node.js 22 or later and a MongoDB instance. From the repository root:
 
 ```bash
-sudo raspi-config   # Interface Options → enable I2C and 1-Wire; reboot if prompted.
-sudo apt-get install -y python3-venv i2c-tools
-i2cdetect -y 1
-ls /sys/bus/w1/devices
-cd pi
-python3 -m venv .venv
-. .venv/bin/activate
-pip install -r requirements.txt
-cp calibration.example.json calibration.json
+cd backend_frontend/dashboard
+cp .env.example .env.local
+# Set MONGODB_URI, MONGODB_DB, INGEST_TOKEN and VIEWER_TOKEN in .env.local.
+npm ci
+npm run dev
 ```
 
-## Calibrate and collect
+Open [http://localhost:3000](http://localhost:3000). Keep real tokens and database credentials out of Git. Vercel is configured to build from `backend_frontend/dashboard`.
 
-1. Set `temperature_sensor_id` to the actual `28-...` device ID and check the temperature reading against a reference thermometer. Fill `protocol_id` with a stable ID for the apparatus, optical settings, indicator brand, dosing, wait time and sample handling. Give each calibration a distinct `calibration_id`.
-2. pH: follow the EZO-pH datasheet for buffer values at the measured temperature. Run the center buffer first, followed by low and high points that bracket the intended range. Example command syntax: `python calibrate.py ph 'Cal,mid,7.00'`. Run each point with its matching stabilized buffer and check an independent standard after calibration.
-3. EC: set the probe cell constant according to the EZO-EC manual. Follow its dry and wet standard procedure using standards suitable for your expected range. For example, the dry step is `python calibrate.py ec Cal,dry`. Verify the output with a check standard. Use commands `O,EC,1`, `O,TDS,0`, `O,S,0` and `O,SG,0` with `python calibrate.py ec` to return EC alone. The agent sends actual sample temperature to each EZO circuit using `RT,n`. Verify normalization on your installed firmware and sample range.
-4. RGB: block outside light. Keep the LED, cuvette, gain and geometry fixed. Use `python calibrate.py rgb` to record dark and white references into `rgb_dark` and `rgb_white`. Use repeated reference readings and a check cuvette to set `minimum_clear` above the dark noise while retaining valid dark-colored samples.
-5. Set `neutral_tolerance` using repeatability and reference checks. Set `neutral_center` for the controlled temperature range. Set `ec_bands` from your application’s reference cutoffs and `indicator_chart` from the reagent product, with entries shaped like `{"max_ph": 6, "label": "Yellow", "hex": "#e4bd42"}`. Bands are inclusive on the upper bound and must cover up to pH 14. The example illustrates the format. Omit entries or leave EC cutoffs null until you verify them.
-6. Allow readings to stabilize in the untreated aliquots and use the same indicator reaction time for every optical reading. Use `--once` for discrete preparations. A configured LCD displays pH and EC on the first line and acidity or compound match on the second.
+## Set up the Pi
 
-```bash
-python agent.py --once --profile calibration.json
-# After placing the aliquots of a known preparation in the instrument:
-python agent.py --once --profile calibration.json | python collect.py ph_sensor_lab.csv \
-  --profile calibration.json --session-id DAY01 --sample-id DAY01-001 \
-  --compound citric_acid --mmol-l 3
-```
-
-## Deploy the dashboard and sync the Pi
-
-Visitors can open [Sample prediction](https://ph-sensor-mongodb.vercel.app/) and enter temperature, pH, and indicator RGB without an account. The page uses the fixed-panel simulation model and displays acidity, estimated conductivity, expected indicator color and a compound match.
-
-The [production dashboard](https://ph-sensor-mongodb.vercel.app/telemetry) is deployed from the [GitHub repository](https://github.com/alihamdy135/ph-sensor-mongodb). For new deployments, the dashboard serves labeled demo readings until a MongoDB URI is configured.
-
-1. Create a MongoDB Atlas database for this project and connect it to Vercel. The server reads `MONGODB_URI` or the Atlas integration's `MONGODB_ATLAS_URI`. The default database name is `ph_sensor`, configurable via `MONGODB_DB`.
-2. Set distinct, long random `INGEST_TOKEN` and `VIEWER_TOKEN` values in the Vercel Production environment. The Pi uses the ingest token. Enter the viewer token on the dashboard.
-3. Redeploy to apply environment changes. The app creates its MongoDB collection and query indexes on first authorized access. Send one calibrated Pi reading and check the device ID, sensor values, and calibration ID in the dashboard.
-
-For local development, copy `dashboard/.env.example` to `dashboard/.env.local`, set the same variables for your development database, and run `npm ci` followed by `npm run dev` from `dashboard/` with Node 22 or later. The dashboard serves labeled demo data without a MongoDB URI. Import the GitHub repository into Vercel as a Next.js project with `dashboard/` as the root.
-
-The Pi runs the model locally using Python’s standard library. Only events are sent to the cloud. Sync persists pending events in SQLite. Reconnect to forward them and rely on the same event IDs to prevent duplicate rows. The Next.js app refreshes every ten seconds and shows waiting, receiving, stale or error states.
-
-```bash
-# On the Pi, in the activated pi/ environment and after placing calibrated aliquots:
-export PH_API_URL='https://ph-sensor-mongodb.vercel.app/api/readings'
-read -rs -p 'Ingest token: ' PH_INGEST_TOKEN
-export PH_INGEST_TOKEN
-echo
-python agent.py --once --profile calibration.json --lcd-address 0x27
-
-# After the notebook produces a measured-data release JSON, copy it to pi/.
-# Confirm the sample belongs to the declared panel and use the same protocol.
-python agent.py --once --profile calibration.json --lcd-address 0x27 \
-  --model ph_sensor_model.json --panel-sample
-
-# For recurring measurements in a fixed rig, run the rule-based monitoring loop.
-python agent.py --profile calibration.json --interval 10 --lcd-address 0x27
-# Retry queued items without taking another sample:
-python agent.py --flush-only
-```
-
-Change or omit `--lcd-address` to match the installed LCD. Run the measurement agent as a non-root user with the necessary I²C/1-Wire access. Use a bench run to verify calibration, stable sample readings, LCD output, cloud history, reconnect behavior and session labels before collecting the training dataset.
-
-## Reference manuals
-
-- [Raspberry Pi 2 Model B](https://www.raspberrypi.com/products/raspberry-pi-2-model-b/) and [interface configuration](https://www.raspberrypi.com/documentation/computers/configuration.html)
-- [Atlas EZO-pH](https://files.atlas-scientific.com/pH_EZO_Datasheet.pdf) and [Atlas EZO-EC](https://files.atlas-scientific.com/EC_EZO_Datasheet.pdf)
-- [DS18B20](https://www.analog.com/en/products/ds18b20.html) and [TCS34725 breakout](https://learn.adafruit.com/adafruit-color-sensors/python-circuitpython)
-- [USGS pH](https://www.usgs.gov/water-science-school/science/ph-and-water) and [USGS specific conductance](https://pubs.usgs.gov/tm/09/a6.3/tm9_a6_3.pdf)
-- [Deploy from Vercel CLI](https://vercel.com/docs/projects/deploy-from-cli)
+Read [the automatic telemetry setup](pi_scripts/AUTO_TELEMETRY_SETUP.md). It covers ADS1115 safety, the pH divider, NTC wiring, the color board, calibration, automatic startup and troubleshooting. Only the Pi needs the ingest token. The live monitor is available at [ph-sensor-mongodb.vercel.app](https://ph-sensor-mongodb.vercel.app/).
