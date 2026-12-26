@@ -1,5 +1,3 @@
-export const COLOR_PH_CALIBRATION_KEY = "ph-sensor.color-ph-references.v1";
-
 function signature(frequencies) {
   if (!Array.isArray(frequencies) || frequencies.length !== 3 ||
       !frequencies.every((value) => Number.isFinite(value) && value >= 0)) return null;
@@ -7,24 +5,29 @@ function signature(frequencies) {
   return total > 0 ? frequencies.map((value) => value / total) : null;
 }
 
-export function distinctPhCount(references = []) {
+function distinctPhCount(references) {
   return new Set(references
-    .filter((reference) => Number.isFinite(reference?.ph) && signature(reference?.colorHz))
+    .filter((reference) => Number.isFinite(reference.ph) && signature(reference.colorHz))
     .map((reference) => Number(reference.ph).toFixed(3))).size;
 }
 
 /**
- * Estimate pH from normalized TCS3200 channel frequencies and labeled color samples.
- * Requires three distinct labeled pH levels; returns null until a usable calibration exists.
+ * Experimental color-to-pH estimate. It uses normalized TCS3200 channel frequencies
+ * and labeled pH/color pairs. excludeId supports leave-one-out chart/history estimates.
  */
-export function estimateColorPh(frequencies, references = []) {
+export function estimateColorPh(frequencies, references = [], excludeId = null) {
   const sample = signature(frequencies);
-  if (!sample || distinctPhCount(references) < 3) return null;
+  if (!sample) return null;
+
+  const usable = references.filter((reference) =>
+    reference?.id !== excludeId &&
+    Number.isFinite(reference?.ph) &&
+    signature(reference?.colorHz));
+  if (distinctPhCount(usable) < 3) return null;
 
   const nearestByPh = new Map();
-  for (const reference of references) {
-    const referenceSignature = signature(reference?.colorHz);
-    if (!referenceSignature || !Number.isFinite(reference?.ph)) continue;
+  for (const reference of usable) {
+    const referenceSignature = signature(reference.colorHz);
     const distance = Math.sqrt(referenceSignature.reduce(
       (sum, value, index) => sum + (value - sample[index]) ** 2, 0,
     ));
