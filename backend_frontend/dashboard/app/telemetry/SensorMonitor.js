@@ -180,7 +180,6 @@ export default function SensorMonitor() {
       <div>
         <p className="eyebrow">Device telemetry</p>
         <h1>Compound monitor</h1>
-        <p>Live Raspberry Pi readings. The pH box uses an automatic color-derived estimate from the CuSO₄ reference and paired color/pH history; temperature remains a Pi reading.</p>
       </div>
       <div className="device-status" role="status">
         <span aria-hidden="true" className={healthy ? "status-dot online" : "status-dot"} />
@@ -210,9 +209,6 @@ export default function SensorMonitor() {
           {!value && metric.key === "rgb" && rawAvailable && <FrequencyReading frequencies={rawAvailable} />}
           {!value && metric.key === "ph" && <span className="detail">Waiting for a color reading and paired history.</span>}
           {!value && metric.key !== "rgb" && metric.key !== "ph" && <span className="detail">{rawAvailable ? "No converted reading" : "No reading available"}</span>}
-          {reading && metric.key === "ph" && <span className="detail">
-            {colorEstimate ? `Color-derived estimate · ${colorEstimate.nearestLabel}` : "Pi pH reading · color estimate unavailable"}
-          </span>}
           {reading && <span className="detail">{historical ? "Last available · " : ""}<time dateTime={reading.measuredAt}>{new Date(reading.measuredAt).toLocaleString()}</time></span>}
         </article>;
       })}
