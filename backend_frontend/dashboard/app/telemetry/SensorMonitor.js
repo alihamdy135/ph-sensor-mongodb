@@ -222,7 +222,7 @@ export default function SensorMonitor() {
       <section className="panel trends">
         <h2>Measurement history</h2>
         <div className="tabs" role="group" aria-label="History measurement">{metrics.map((metric) => <button type="button" aria-pressed={selected.key === metric.key} onClick={() => setSelected(metric)} key={metric.key}>{metric.label}</button>)}</div>
-        {selected.key !== "rgb" && !historyRows.some((row) => valueList(row, selected, false, colorReferences)) && <p className="detail">`No ${selected.label} readings on this page yet. New readings will appear after the Pi uploads again.`</p>}
+        {selected.key !== "rgb" && !historyRows.some((row) => valueList(row, selected, false, colorReferences)) && <p className="detail">{`No ${selected.label} readings on this page yet. New readings will appear after the Pi uploads again.`}</p>}
         {selected.key === "rgb" && <p className="detail">{channels.map((channel, i) =>
           <span key={channel} style={{ color: channelColors[i], marginRight: "1em" }}>{channel}</span>)}</p>}
         <Trend points={historyRows} metric={selected} raw={chartUsesRaw} bars={false} colorReferences={colorReferences} />
