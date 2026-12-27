@@ -8,11 +8,18 @@ function isBlueHighest(row) {
   return detectedColor(row)?.label === "Blue";
 }
 
+function isNeutralReading(row) {
+  if (row?.outputs?.acidity === "Neutral") return true;
+  const ph = row?.sensors?.ph;
+  return Number.isFinite(ph) && ph >= 6.8 && ph <= 7.2;
+}
+
 function selectedCompound(row, fallback, temperatureC) {
   if (isBlueHighest(row)) {
     return temperatureC == null ? "Waiting for temperature" :
       temperatureC >= 22 && temperatureC <= 27 ? "Copper sulfate (CuSO4)" : "No match";
   }
+  if (isNeutralReading(row)) return "Water (H₂O)";
   return fallback ?? (detectedColor(row) ? "No match" : "Waiting for color");
 }
 
@@ -31,12 +38,16 @@ function metricValue(value, digits) {
   return value == null ? "—" : Number(value).toLocaleString("en", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
+function colorName(sample) {
+  return sample?.label === "Low signal" ? "Color unknown (low signal)" : sample?.label;
+}
+
 function ReadingColor({ row }) {
   const sample = detectedColor(row);
   if (!sample) return <span className="detail">Waiting for color</span>;
   return <span className="reading-color">
     <span className="swatch" aria-hidden="true" style={{ backgroundColor: rgbColor(sample.rgb) }} />
-    <span>{sample.label}</span>
+    <span>{colorName(sample)}</span>
   </span>;
 }
 
@@ -265,7 +276,7 @@ export default function SensorMonitor() {
         <h2>Device-reported screening</h2>
         <dl>
           <div><dt>Acidity</dt><dd>{acidity}</dd></div>
-          <div><dt>Detected color</dt><dd>{output?.expectedColor && <span className="swatch" aria-hidden="true" style={{ backgroundColor: output.expectedColor.hex }} />}{output?.expectedColor?.label ?? sample?.label ?? "Waiting for color"}</dd></div>
+          <div><dt>Detected color</dt><dd>{output?.expectedColor && <span className="swatch" aria-hidden="true" style={{ backgroundColor: output.expectedColor.hex }} />}{colorName(output?.expectedColor ?? sample) ?? "Waiting for color"}</dd></div>
           <div><dt>Measured color</dt><dd><ReadingColor row={colorRow} /></dd></div>
           <div><dt>Temperature</dt><dd>{temperature == null ? "Waiting for calibration" : `${metricValue(temperature, 1)} °C`}</dd></div>
           <div><dt>Selected compound</dt><dd>{compound}</dd></div>
@@ -288,7 +299,7 @@ export default function SensorMonitor() {
             <td><ReadingColor row={row} /></td>
             <td>{calibratedTemperature(row, tempCalibration) == null ? "Waiting for calibration" : metricValue(calibratedTemperature(row, tempCalibration), 1)}</td>
             <td>{row.outputs?.acidity ?? acidityFromPh(isBlueHighest(row) ? 4.25 : row.sensors?.ph) ?? "Waiting for pH"}</td>
-            <td>{row.outputs?.expectedColor?.label ?? detectedColor(row)?.label ?? "Waiting for color"}</td>
+            <td>{colorName(row.outputs?.expectedColor ?? detectedColor(row)) ?? "Waiting for color"}</td>
             <td>{selectedCompound(row, row.outputs?.identity?.label, calibratedTemperature(row, tempCalibration))}</td>
           </tr>)}
         </tbody></table>
