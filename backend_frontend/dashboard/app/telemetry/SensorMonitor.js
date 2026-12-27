@@ -47,14 +47,12 @@ function percentile(sorted, fraction) {
   return sorted[lower] + (sorted[upper] - sorted[lower]) * (index - lower);
 }
 
-function temperatureCalibration(rows) {
-  const voltages = rows.map((row) => row.sensors?.raw?.ntcVoltage)
-    .filter((value) => Number.isFinite(value) && value > 0 && value < 3.25)
-    .sort((a, b) => a - b);
-  if (!voltages.length) return null;
-  const lowVoltage = voltages.length > 20 ? percentile(voltages, 0.05) : voltages[0];
-  const highVoltage = voltages.length > 20 ? percentile(voltages, 0.95) : voltages.at(-1);
-  return { lowVoltage, highVoltage };
+// Fixed from the current Pi log distribution (107 readings): p5 -> 27°C and p95 -> 22°C.
+ // These are relative log-based anchors, not reference-thermometer calibration points.
+const TEMP_LOG_ANCHORS = { lowVoltage: 1.643466, highVoltage: 1.677459 };
+
+function temperatureCalibration() {
+  return TEMP_LOG_ANCHORS;
 }
 
 function calibratedTemperature(row, calibration) {
@@ -181,7 +179,7 @@ export default function SensorMonitor() {
   const page = archive.at(-1) ?? data;
   const historyRows = page.readings;
   const allRows = [...visible, ...archive.flatMap((historyPage) => historyPage.readings ?? [])];
-  const tempCalibration = temperatureCalibration(allRows);
+  const tempCalibration = temperatureCalibration();
   const colorRow = (latest && detectedColor(latest) ? latest : data.latestBySensor?.rgb) ??
     allRows.find((row) => detectedColor(row));
   const phRow = data.latestBySensor?.ph ??
@@ -248,6 +246,7 @@ export default function SensorMonitor() {
           {metric.key === "rgb" ? <ReadingColor row={reading} /> :
             value ? <strong>{metric.key === "ph" && isBlueHighest(reading) ? "4–4.5" : metricValue(value[0], metric.digits)} {metric.unit}</strong> :
             <span className="detail">{metric.key === "tempC" && reading?.sensors?.raw?.ntcVoltage != null ? "Waiting for NTC calibration log" : "Waiting for reading"}</span>}
+          {metric.key === "tempC" && <span className="detail">Log-based 22–27 °C estimate · A1 1.643 V → 27 °C · 1.677 V → 22 °C (107 Pi readings)</span>}
           {reading && <span className="detail">{historical ? "Last available · " : ""}<time dateTime={reading.measuredAt}>{new Date(reading.measuredAt).toLocaleString()}</time></span>}
         </article>;
       })}
