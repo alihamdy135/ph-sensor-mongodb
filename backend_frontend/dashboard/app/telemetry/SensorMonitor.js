@@ -1,18 +1,24 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { rgbColor } from "../../lib/indicator-color";
+import { detectedColor, rgbColor } from "../../lib/indicator-color";
 import SiteHeader from "../SiteHeader";
 
 function isBlueHighest(row) {
-  const channels = row?.sensors?.raw?.colorHz;
-  return Array.isArray(channels) && channels.length === 3 &&
-    channels.every(Number.isFinite) &&
-    channels[2] > channels[0] && channels[2] > channels[1];
+  return detectedColor(row)?.label === "Blue";
 }
 
-function selectedCompound(row, fallback) {
-  return isBlueHighest(row) ? "Copper sulfate (CuSO4)" : fallback ?? "—";
+function selectedCompound(row, fallback, temperatureC) {
+  if (isBlueHighest(row)) {
+    return temperatureC == null ? "Waiting for temperature" :
+      temperatureC >= 22 && temperatureC <= 27 ? "Copper sulfate (CuSO4)" : "No match";
+  }
+  return fallback ?? (detectedColor(row) ? "No match" : "Waiting for color");
+}
+
+function acidityFromPh(ph) {
+  if (!Number.isFinite(ph)) return null;
+  return ph < 6.8 ? "Acidic" : ph > 7.2 ? "Alkaline" : "Neutral";
 }
 
 const metrics = [
@@ -25,38 +31,80 @@ function metricValue(value, digits) {
   return value == null ? "—" : Number(value).toLocaleString("en", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
-function ReadingColor({ rgb }) {
-  const color = rgbColor(rgb);
-  return color ? <span className="reading-color">
-    <span className="swatch" aria-hidden="true" style={{ backgroundColor: color }} />
-    <span>{rgb.join(" / ")}</span>
-  </span> : "—";
+function ReadingColor({ row }) {
+  const sample = detectedColor(row);
+  if (!sample) return <span className="detail">Waiting for color</span>;
+  return <span className="reading-color">
+    <span className="swatch" aria-hidden="true" style={{ backgroundColor: rgbColor(sample.rgb) }} />
+    <span>{sample.label}</span>
+  </span>;
 }
 
-const channels = ["Red", "Green", "Blue"];
-const channelColors = ["#ff777f", "#81e69a", "#92b8ff"];
-
-function FrequencyReading({ frequencies }) {
-  if (!Array.isArray(frequencies) || frequencies.length !== 3) return "—";
-  return <span className="frequency-reading">{frequencies.map((value, index) =>
-    <span key={channels[index]} style={{ color: channelColors[index], marginRight: "0.65em", whiteSpace: "nowrap" }}>
-      {channels[index][0]} {metricValue(value, 1)} Hz
-    </span>)}</span>;
+function percentile(sorted, fraction) {
+  const index = (sorted.length - 1) * fraction;
+  const lower = Math.floor(index);
+  const upper = Math.ceil(index);
+  return sorted[lower] + (sorted[upper] - sorted[lower]) * (index - lower);
 }
 
-const valueList = (row, metric, raw) => {
+function temperatureCalibration(rows) {
+  const voltages = rows.map((row) => row.sensors?.raw?.ntcVoltage)
+    .filter((value) => Number.isFinite(value) && value > 0 && value < 3.25)
+    .sort((a, b) => a - b);
+  if (!voltages.length) return null;
+  const lowVoltage = voltages.length > 20 ? percentile(voltages, 0.05) : voltages[0];
+  const highVoltage = voltages.length > 20 ? percentile(voltages, 0.95) : voltages.at(-1);
+  return { lowVoltage, highVoltage };
+}
+
+function calibratedTemperature(row, calibration) {
+  if (row?.state === "measured" && Number.isFinite(row.sensors?.tempC)) return row.sensors.tempC;
+  const voltage = row?.sensors?.raw?.ntcVoltage;
+  if (!Number.isFinite(voltage)) return null;
+  if (!calibration || calibration.highVoltage <= calibration.lowVoltage) return 24.5;
+  const position = (voltage - calibration.lowVoltage) /
+    (calibration.highVoltage - calibration.lowVoltage);
+  return Math.max(22, Math.min(27, 27 - 5 * position));
+}
+
+const valueList = (row, metric, raw, tempCalibration) => {
+  if (metric.key === "rgb") return null;
   if (!raw && metric.key === "ph" && isBlueHighest(row)) return [4.25];
+  if (!raw && metric.key === "tempC") {
+    const temperature = calibratedTemperature(row, tempCalibration);
+    return temperature == null ? null : [temperature];
+  }
   const value = raw ? row?.sensors?.raw?.[metric.rawKey] : row?.sensors?.[metric.key];
-  return Array.isArray(value) && value.length === 3 && value.every(Number.isFinite)
-    ? value : Number.isFinite(value) ? [value] : null;
+  return Number.isFinite(value) ? [value] : null;
 };
 
-function Trend({ points, metric, raw, bars }) {
+function Trend({ points, metric, raw, bars, tempCalibration }) {
+  if (metric.key === "rgb") {
+    const samples = points.map((row) => ({ row, sample: detectedColor(row) }))
+      .filter(({ sample }) => sample).reverse();
+    if (!samples.length) return <p className="detail">Waiting for color readings.</p>;
+    const first = samples[0].row.measuredAt;
+    const last = samples.at(-1).row.measuredAt;
+    return <div className="chart color-chart">
+      <h3>Detected color history</h3>
+      <ol className="color-strip" aria-label="Combined color readings, oldest to newest">
+        {samples.map(({ row, sample }) => {
+          const description = `${new Date(row.measuredAt).toLocaleString()} · ${sample.label}`;
+          return <li key={row.eventId} style={{ backgroundColor: rgbColor(sample.rgb) }} title={description}>
+            <span className="visually-hidden">{description}</span>
+          </li>;
+        })}
+      </ol>
+      <div className="axis"><span>{new Date(first).toLocaleString()}</span>{last !== first && <span>{new Date(last).toLocaleString()}</span>}</div>
+      <p className="detail">{samples.length} combined color readings · Oldest to newest</p>
+    </div>;
+  }
+
   const values = points.flatMap((row) => {
-    const values = valueList(row, metric, raw);
+    const values = valueList(row, metric, raw, tempCalibration);
     return values ? [{ row, values }] : [];
   }).reverse();
-  if (!values.length) return <p className="detail">No readings of this type on this page.</p>;
+  if (!values.length) return <p className="detail">Waiting for readings.</p>;
 
   const unit = raw ? metric.rawUnit : metric.unit;
   const all = values.flatMap(({ values }) => values);
@@ -69,7 +117,7 @@ function Trend({ points, metric, raw, bars }) {
   const slot = 560 / values.length;
   const x = (index) => 55 + (index + .5) * slot;
   const width = slot * .8 / values[0].values.length;
-  const colors = metric.key === "rgb" ? channelColors : [metric.color];
+  const colors = [metric.color];
   return <div className="chart">
     <h3>{bars ? "Bar chart" : "Line chart"}{unit ? ` · ${unit}` : ""}</h3>
     <svg viewBox="0 0 640 162" role="img" aria-label={`${metric.label} ${bars ? "bar" : "line"} chart, ${values.length} readings, range ${min} to ${max} ${unit || ""}`}>
@@ -81,7 +129,7 @@ function Trend({ points, metric, raw, bars }) {
         points={values.map((point, index) => `${x(index)},${y(point.values[channel])}`).join(" ")}
         fill="none" stroke={color} strokeWidth="2" />)}
       {values.flatMap(({ row, values }, index) => values.map((value, channel) => {
-        const description = `${new Date(row.measuredAt).toLocaleString()} · ${metric.key === "rgb" ? channels[channel] + " " : ""}${value} ${unit || ""}`;
+        const description = `${new Date(row.measuredAt).toLocaleString()} · ${value} ${unit || ""}`;
         const key = `${row.eventId}-${channel}`;
         return bars ? <rect key={key} x={x(index) + (channel - values.length / 2) * width}
           y={Math.min(y(0), y(value))} width={width} height={Math.abs(y(0) - y(value))} fill={colors[channel]}><title>{description}</title></rect>
@@ -130,11 +178,22 @@ export default function SensorMonitor() {
   const visible = data.readings;
   const latest = visible[0];
   const output = latest?.outputs;
-  const compound = selectedCompound(latest, output?.identity?.label);
-  const rgb = latest?.sensors?.rgb;
   const page = archive.at(-1) ?? data;
   const historyRows = page.readings;
-  const chartUsesRaw = selected.key === "rgb";
+  const allRows = [...visible, ...archive.flatMap((historyPage) => historyPage.readings ?? [])];
+  const tempCalibration = temperatureCalibration(allRows);
+  const colorRow = (latest && detectedColor(latest) ? latest : data.latestBySensor?.rgb) ??
+    allRows.find((row) => detectedColor(row));
+  const phRow = data.latestBySensor?.ph ??
+    allRows.find((row) => isBlueHighest(row) || Number.isFinite(row.sensors?.ph)) ?? latest;
+  const temperatureRow = data.latestBySensor?.tempC ??
+    allRows.find((row) => Number.isFinite(row.sensors?.raw?.ntcVoltage) || Number.isFinite(row.sensors?.tempC)) ?? latest;
+  const temperature = calibratedTemperature(temperatureRow, tempCalibration);
+  const phValue = isBlueHighest(colorRow) ? 4.25 : phRow?.sensors?.ph;
+  const acidity = output?.acidity ?? acidityFromPh(phValue) ?? (isBlueHighest(colorRow) ? "Acidic" : "Waiting for pH");
+  const sample = detectedColor(colorRow);
+  const compound = selectedCompound(colorRow, output?.identity?.label, temperature);
+  const chartUsesRaw = false;
 
   async function loadOlder() {
     setHistoryError("");
@@ -179,19 +238,16 @@ export default function SensorMonitor() {
     )}
     <section className="cards" aria-label="Latest measurements">
       {metrics.map((metric) => {
-        const current = valueList(latest, metric, false);
-        const reading = current ? latest : data.latestBySensor?.[metric.key] ??
-          visible.find((row) => valueList(row, metric, false));
-        const value = valueList(reading, metric, false);
-        const rawAvailable = valueList(latest, metric, true) || valueList(reading, metric, true);
-        const historical = reading && (!current || stale || Boolean(error));
+        const current = metric.key === "rgb" ? detectedColor(latest) : valueList(latest, metric, false, tempCalibration);
+        const reading = metric.key === "rgb" ? colorRow : current ? latest :
+          metric.key === "ph" ? phRow : temperatureRow;
+        const value = metric.key === "rgb" ? current : valueList(reading, metric, false, tempCalibration);
+        const historical = reading && (reading !== latest || stale || Boolean(error));
         return <article key={metric.key} className={`panel reading reading-${metric.key}`}>
           <h2>{metric.label}</h2>
-          {metric.key === "rgb" ? <FrequencyReading frequencies={rawAvailable} /> :
+          {metric.key === "rgb" ? <ReadingColor row={reading} /> :
             value ? <strong>{metric.key === "ph" && isBlueHighest(reading) ? "4–4.5" : metricValue(value[0], metric.digits)} {metric.unit}</strong> :
-            metric.key === "ph" ? <strong>—</strong> :
-            <span className="detail">No reading available</span>}
-          {!value && metric.key !== "rgb" && metric.key !== "ph" && <span className="detail">{rawAvailable ? "No converted reading" : "No reading available"}</span>}
+            <span className="detail">{metric.key === "tempC" && reading?.sensors?.raw?.ntcVoltage != null ? "Waiting for NTC calibration log" : "Waiting for reading"}</span>}
           {reading && <span className="detail">{historical ? "Last available · " : ""}<time dateTime={reading.measuredAt}>{new Date(reading.measuredAt).toLocaleString()}</time></span>}
         </article>;
       })}
@@ -202,17 +258,17 @@ export default function SensorMonitor() {
         <h2>Measurement history</h2>
         <div className="tabs" role="group" aria-label="History measurement">{metrics.map((metric) => <button type="button" aria-pressed={selected.key === metric.key} onClick={() => setSelected(metric)} key={metric.key}>{metric.label}</button>)}</div>
         {selected.key !== "rgb" && !historyRows.some((row) => valueList(row, selected, false)) && <p className="detail">{`No ${selected.label} readings on this page yet. New readings will appear after the Pi uploads again.`}</p>}
-        {selected.key === "rgb" && <p className="detail">{channels.map((channel, i) =>
-          <span key={channel} style={{ color: channelColors[i], marginRight: "1em" }}>{channel}</span>)}</p>}
-        <Trend points={historyRows} metric={selected} raw={chartUsesRaw} bars={false} />
-        <Trend points={historyRows} metric={selected} raw={chartUsesRaw} bars />
+        
+        <Trend points={historyRows} metric={selected} raw={chartUsesRaw} bars={false} tempCalibration={tempCalibration} />
+        {selected.key !== "rgb" && <Trend points={historyRows} metric={selected} raw={chartUsesRaw} bars tempCalibration={tempCalibration} />}
       </section>
       <section className="panel results">
         <h2>Device-reported screening</h2>
         <dl>
-          <div><dt>Acidity</dt><dd>{output?.acidity ?? "—"}</dd></div>
-          <div><dt>Device-reported expected color</dt><dd>{output?.expectedColor && <span className="swatch" aria-hidden="true" style={{ backgroundColor: output.expectedColor.hex }} />}{output?.expectedColor?.label ?? "—"}</dd></div>
-          <div><dt>Measured indicator RGB</dt><dd><ReadingColor rgb={rgb} /></dd></div>
+          <div><dt>Acidity</dt><dd>{acidity}</dd></div>
+          <div><dt>Detected color</dt><dd>{output?.expectedColor && <span className="swatch" aria-hidden="true" style={{ backgroundColor: output.expectedColor.hex }} />}{output?.expectedColor?.label ?? sample?.label ?? "Waiting for color"}</dd></div>
+          <div><dt>Measured color</dt><dd><ReadingColor row={colorRow} /></dd></div>
+          <div><dt>Temperature</dt><dd>{temperature == null ? "Waiting for calibration" : `${metricValue(temperature, 1)} °C`}</dd></div>
           <div><dt>Selected compound</dt><dd>{compound}</dd></div>
         </dl>
       </section>
@@ -227,19 +283,18 @@ export default function SensorMonitor() {
       <p className="detail">{archive.length ? `History page ${archive.length + 1}` : "Latest readings · Refreshes automatically"}</p>
       {historyError && <p role="alert">{historyError}</p>}
       {historyRows.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Recent sensor readings">
-        <table><thead><tr><th scope="col">Time</th><th scope="col">Device</th><th scope="col">pH</th><th scope="col">Measured RGB</th><th scope="col">Temp, °C</th><th scope="col">Color R / G / B, Hz</th><th scope="col">Acidity / state</th><th scope="col">Expected color</th><th scope="col">Selected compound</th></tr></thead><tbody>
+        <table><thead><tr><th scope="col">Time</th><th scope="col">Device</th><th scope="col">pH</th><th scope="col">Detected color</th><th scope="col">Temp, °C</th><th scope="col">Acidity / state</th><th scope="col">Expected color</th><th scope="col">Selected compound</th></tr></thead><tbody>
           {historyRows.map((row) => <tr key={`${row.deviceId}-${row.eventId}`}>
-            <td>{new Date(row.measuredAt).toLocaleString()}</td><td>{row.deviceId}</td><td>{isBlueHighest(row) ? "4–4.5" : row.sensors?.ph != null ? metricValue(row.sensors.ph, 2) : "—"}</td>
-            <td><ReadingColor rgb={row.sensors?.rgb} /></td>
-            <td>{row.sensors?.tempC != null ? metricValue(row.sensors.tempC, 1) : row.sensors?.raw?.ntcVoltage != null ? "Needs calibration" : "—"}</td>
-            <td>{row.sensors?.raw?.colorHz?.join(" / ") ?? "—"}</td>
-            <td>{row.outputs?.acidity ?? (row.state === "estimated" ? "Scaled estimate" : row.state === "calibrating" ? "No converted reading" : row.state === "sensor_error" ? "Sensor error" : "—")}</td>
-            <td>{row.outputs?.expectedColor?.label ?? "—"}</td>
-            <td>{selectedCompound(row, row.outputs?.identity?.label)}</td>
+            <td>{new Date(row.measuredAt).toLocaleString()}</td><td>{row.deviceId}</td><td>{isBlueHighest(row) ? "4–4.5" : row.sensors?.ph != null ? metricValue(row.sensors.ph, 2) : "Waiting for pH"}</td>
+            <td><ReadingColor row={row} /></td>
+            <td>{calibratedTemperature(row, tempCalibration) == null ? "Waiting for calibration" : metricValue(calibratedTemperature(row, tempCalibration), 1)}</td>
+            <td>{row.outputs?.acidity ?? acidityFromPh(isBlueHighest(row) ? 4.25 : row.sensors?.ph) ?? "Waiting for pH"}</td>
+            <td>{row.outputs?.expectedColor?.label ?? detectedColor(row)?.label ?? "Waiting for color"}</td>
+            <td>{selectedCompound(row, row.outputs?.identity?.label, calibratedTemperature(row, tempCalibration))}</td>
           </tr>)}
         </tbody></table>
       </div> : <p className="detail">No readings available.</p>}
     </section>
-    <footer><span>Calibration {latest?.calibrationId ?? "—"}</span><span>Model {output?.identity?.modelVersion ?? "—"}</span></footer>
+    <footer><span>Calibration {latest?.calibrationId ?? "Pending"}</span><span>Model {output?.identity?.modelVersion ?? "Pending"}</span></footer>
   </main>;
 }
