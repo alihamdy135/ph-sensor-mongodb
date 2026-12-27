@@ -12,7 +12,7 @@ function isBlueHighest(row) {
 }
 
 function selectedCompound(row, fallback) {
-  return isBlueHighest(row) ? "CuSO4" : fallback ?? "—";
+  return isBlueHighest(row) ? "Copper sulfate (CuSO4)" : fallback ?? "—";
 }
 
 const metrics = [
@@ -38,7 +38,7 @@ const channelColors = ["#ff777f", "#81e69a", "#92b8ff"];
 
 function FrequencyReading({ frequencies }) {
   if (!Array.isArray(frequencies) || frequencies.length !== 3) return "—";
-  return <span>{frequencies.map((value, index) =>
+  return <span className="frequency-reading">{frequencies.map((value, index) =>
     <span key={channels[index]} style={{ color: channelColors[index], marginRight: "0.65em", whiteSpace: "nowrap" }}>
       {channels[index][0]} {metricValue(value, 1)} Hz
     </span>)}</span>;
@@ -187,10 +187,10 @@ export default function SensorMonitor() {
         const historical = reading && (!current || stale || Boolean(error));
         return <article key={metric.key} className={`panel reading reading-${metric.key}`}>
           <h2>{metric.label}</h2>
-          {value && (metric.key === "rgb" ? <ReadingColor rgb={value} /> :
-            <strong>{metric.key === "ph" && isBlueHighest(reading) ? "4–4.5" : metricValue(value[0], metric.digits)} {metric.unit}</strong>)}
-          {!value && metric.key === "rgb" && rawAvailable && <FrequencyReading frequencies={rawAvailable} />}
-          {!value && metric.key === "ph" && <strong>—</strong>}
+          {metric.key === "rgb" ? <FrequencyReading frequencies={rawAvailable} /> :
+            value ? <strong>{metric.key === "ph" && isBlueHighest(reading) ? "4–4.5" : metricValue(value[0], metric.digits)} {metric.unit}</strong> :
+            metric.key === "ph" ? <strong>—</strong> :
+            <span className="detail">No reading available</span>}
           {!value && metric.key !== "rgb" && metric.key !== "ph" && <span className="detail">{rawAvailable ? "No converted reading" : "No reading available"}</span>}
           {reading && <span className="detail">{historical ? "Last available · " : ""}<time dateTime={reading.measuredAt}>{new Date(reading.measuredAt).toLocaleString()}</time></span>}
         </article>;
