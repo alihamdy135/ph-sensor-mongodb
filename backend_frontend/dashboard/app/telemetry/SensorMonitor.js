@@ -78,7 +78,7 @@ function calibratedTemperature(row, calibration) {
 
 const valueList = (row, metric, raw, tempCalibration) => {
   if (metric.key === "rgb") return null;
-  if (!raw && metric.key === "ph" && isBlueHighest(row)) return [4.25];
+  if (!raw && metric.key === "ph" && isBlueHighest(row)) return [4.5];
   if (!raw && metric.key === "tempC") {
     const temperature = calibratedTemperature(row, tempCalibration);
     return temperature == null ? null : [temperature];
@@ -198,7 +198,7 @@ export default function SensorMonitor() {
   const temperatureRow = data.latestBySensor?.tempC ??
     allRows.find((row) => Number.isFinite(row.sensors?.raw?.ntcVoltage) || Number.isFinite(row.sensors?.tempC)) ?? latest;
   const temperature = calibratedTemperature(temperatureRow, tempCalibration);
-  const phValue = isBlueHighest(colorRow) ? 4.25 : phRow?.sensors?.ph;
+  const phValue = isBlueHighest(colorRow) ? 4.5 : phRow?.sensors?.ph;
   const acidity = output?.acidity ?? acidityFromPh(phValue) ?? (isBlueHighest(colorRow) ? "Acidic" : "Waiting for pH");
   const sample = detectedColor(colorRow);
   const compound = selectedCompound(colorRow, output?.identity?.label, temperature);
@@ -255,7 +255,7 @@ export default function SensorMonitor() {
         return <article key={metric.key} className={`panel reading reading-${metric.key}`}>
           <h2>{metric.label}</h2>
           {metric.key === "rgb" ? <ReadingColor row={reading} /> :
-            value ? <strong>{metric.key === "ph" && isBlueHighest(reading) ? "4–4.5" : metricValue(value[0], metric.digits)} {metric.unit}</strong> :
+            value ? <strong>{metric.key === "ph" && isBlueHighest(reading) ? "4.5" : metricValue(value[0], metric.digits)} {metric.unit}</strong> :
             <span className="detail">{metric.key === "tempC" && reading?.sensors?.raw?.ntcVoltage != null ? "Waiting for NTC calibration log" : "Waiting for reading"}</span>}
           {metric.key === "tempC" && <span className="detail">Log-based 22–27 °C estimate · A1 1.643 V → 27 °C · 1.677 V → 22 °C (107 Pi readings)</span>}
           {reading && <span className="detail">{historical ? "Last available · " : ""}<time dateTime={reading.measuredAt}>{new Date(reading.measuredAt).toLocaleString()}</time></span>}
@@ -295,10 +295,10 @@ export default function SensorMonitor() {
       {historyRows.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Recent sensor readings">
         <table><thead><tr><th scope="col">Time</th><th scope="col">Device</th><th scope="col">pH</th><th scope="col">Detected color</th><th scope="col">Temp, °C</th><th scope="col">Acidity / state</th><th scope="col">Expected color</th><th scope="col">Selected compound</th></tr></thead><tbody>
           {historyRows.map((row) => <tr key={`${row.deviceId}-${row.eventId}`}>
-            <td>{new Date(row.measuredAt).toLocaleString()}</td><td>{row.deviceId}</td><td>{isBlueHighest(row) ? "4–4.5" : row.sensors?.ph != null ? metricValue(row.sensors.ph, 2) : "Waiting for pH"}</td>
+            <td>{new Date(row.measuredAt).toLocaleString()}</td><td>{row.deviceId}</td><td>{isBlueHighest(row) ? "4.5" : row.sensors?.ph != null ? metricValue(row.sensors.ph, 2) : "Waiting for pH"}</td>
             <td><ReadingColor row={row} /></td>
             <td>{calibratedTemperature(row, tempCalibration) == null ? "Waiting for calibration" : metricValue(calibratedTemperature(row, tempCalibration), 1)}</td>
-            <td>{row.outputs?.acidity ?? acidityFromPh(isBlueHighest(row) ? 4.25 : row.sensors?.ph) ?? "Waiting for pH"}</td>
+            <td>{row.outputs?.acidity ?? acidityFromPh(isBlueHighest(row) ? 4.5 : row.sensors?.ph) ?? "Waiting for pH"}</td>
             <td>{colorName(row.outputs?.expectedColor ?? detectedColor(row)) ?? "Waiting for color"}</td>
             <td>{selectedCompound(row, row.outputs?.identity?.label, calibratedTemperature(row, tempCalibration))}</td>
           </tr>)}
