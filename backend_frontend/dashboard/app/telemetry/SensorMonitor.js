@@ -2,19 +2,21 @@
 
 import { useEffect, useState } from "react";
 import { rgbColor } from "../../lib/indicator-color";
-import { estimateColorPh } from "../../lib/color-ph.mjs";
 import SiteHeader from "../SiteHeader";
 
-const CU_SO4_COLOR_REFERENCE = {
-  id: "cuso4-blue-high-history",
-  label: "CuSO₄ history reference",
-  ph: 4.5,
-  // Blue-dominant history reading identified by the user.
-  colorHz: [85, 65, 2518.9],
-};
+function isBlueHighest(row) {
+  const channels = row?.sensors?.raw?.colorHz;
+  return Array.isArray(channels) && channels.length === 3 &&
+    channels.every(Number.isFinite) &&
+    channels[2] > channels[0] && channels[2] > channels[1];
+}
+
+function selectedCompound(row, fallback) {
+  return isBlueHighest(row) ? "CuSO4" : fallback ?? "—";
+}
 
 const metrics = [
-  { key: "ph", label: "pH", rawKey: "phVoltage", rawUnit: "V", rawLabel: "Color-derived pH estimate", unit: "pH", digits: 2, color: "#bdf67a" },
+  { key: "ph", label: "pH", rawKey: "phVoltage", rawUnit: "V", unit: "pH", digits: 2, color: "#bdf67a" },
   { key: "rgb", label: "Sample color", rawKey: "colorHz", rawUnit: "Hz", rawLabel: "Red / green / blue frequency" },
   { key: "tempC", label: "Temperature", rawKey: "ntcVoltage", rawUnit: "V", rawLabel: "ADS1115 A1 voltage", unit: "°C", digits: 1, color: "#ffbd8b" },
 ];
@@ -42,19 +44,16 @@ function FrequencyReading({ frequencies }) {
     </span>)}</span>;
 }
 
-const valueList = (row, metric, raw, colorReferences = []) => {
-  if (!raw && metric.key === "ph") {
-    const estimate = estimateColorPh(row?.sensors?.raw?.colorHz, colorReferences, row?.eventId);
-    if (estimate) return [estimate.ph];
-  }
+const valueList = (row, metric, raw) => {
+  if (!raw && metric.key === "ph" && isBlueHighest(row)) return [4.25];
   const value = raw ? row?.sensors?.raw?.[metric.rawKey] : row?.sensors?.[metric.key];
   return Array.isArray(value) && value.length === 3 && value.every(Number.isFinite)
     ? value : Number.isFinite(value) ? [value] : null;
 };
 
-function Trend({ points, metric, raw, bars, colorReferences = [] }) {
+function Trend({ points, metric, raw, bars }) {
   const values = points.flatMap((row) => {
-    const values = valueList(row, metric, raw, colorReferences);
+    const values = valueList(row, metric, raw);
     return values ? [{ row, values }] : [];
   }).reverse();
   if (!values.length) return <p className="detail">No readings of this type on this page.</p>;
@@ -131,24 +130,11 @@ export default function SensorMonitor() {
   const visible = data.readings;
   const latest = visible[0];
   const output = latest?.outputs;
+  const compound = selectedCompound(latest, output?.identity?.label);
   const rgb = latest?.sensors?.rgb;
   const page = archive.at(-1) ?? data;
   const historyRows = page.readings;
   const chartUsesRaw = selected.key === "rgb";
-  const colorHistory = [...visible, ...archive.flatMap((historyPage) => historyPage.readings ?? [])];
-  const colorReferences = [
-    CU_SO4_COLOR_REFERENCE,
-    ...colorHistory
-      .filter((row) => Number.isFinite(row.sensors?.ph) &&
-        Array.isArray(row.sensors?.raw?.colorHz) &&
-        row.sensors.raw.colorHz.length === 3)
-      .map((row) => ({
-        id: row.eventId,
-        label: "Paired Pi history",
-        ph: row.sensors.ph,
-        colorHz: row.sensors.raw.colorHz,
-      })),
-  ];
 
   async function loadOlder() {
     setHistoryError("");
@@ -193,21 +179,18 @@ export default function SensorMonitor() {
     )}
     <section className="cards" aria-label="Latest measurements">
       {metrics.map((metric) => {
-        const current = valueList(latest, metric, false, colorReferences);
+        const current = valueList(latest, metric, false);
         const reading = current ? latest : data.latestBySensor?.[metric.key] ??
-          visible.find((row) => valueList(row, metric, false, colorReferences));
-        const value = valueList(reading, metric, false, colorReferences);
-        const rawAvailable = valueList(latest, metric, true, colorReferences) || valueList(reading, metric, true, colorReferences);
+          visible.find((row) => valueList(row, metric, false));
+        const value = valueList(reading, metric, false);
+        const rawAvailable = valueList(latest, metric, true) || valueList(reading, metric, true);
         const historical = reading && (!current || stale || Boolean(error));
-        const colorEstimate = metric.key === "ph"
-          ? estimateColorPh(reading?.sensors?.raw?.colorHz, colorReferences, reading?.eventId)
-          : null;
         return <article key={metric.key} className={`panel reading reading-${metric.key}`}>
           <h2>{metric.label}</h2>
           {value && (metric.key === "rgb" ? <ReadingColor rgb={value} /> :
-            <strong>{metricValue(value[0], metric.digits)} {metric.unit}</strong>)}
+            <strong>{metric.key === "ph" && isBlueHighest(reading) ? "4–4.5" : metricValue(value[0], metric.digits)} {metric.unit}</strong>)}
           {!value && metric.key === "rgb" && rawAvailable && <FrequencyReading frequencies={rawAvailable} />}
-          {!value && metric.key === "ph" && <span className="detail">Waiting for a color reading and paired history.</span>}
+          {!value && metric.key === "ph" && <strong>—</strong>}
           {!value && metric.key !== "rgb" && metric.key !== "ph" && <span className="detail">{rawAvailable ? "No converted reading" : "No reading available"}</span>}
           {reading && <span className="detail">{historical ? "Last available · " : ""}<time dateTime={reading.measuredAt}>{new Date(reading.measuredAt).toLocaleString()}</time></span>}
         </article>;
@@ -218,11 +201,11 @@ export default function SensorMonitor() {
       <section className="panel trends">
         <h2>Measurement history</h2>
         <div className="tabs" role="group" aria-label="History measurement">{metrics.map((metric) => <button type="button" aria-pressed={selected.key === metric.key} onClick={() => setSelected(metric)} key={metric.key}>{metric.label}</button>)}</div>
-        {selected.key !== "rgb" && !historyRows.some((row) => valueList(row, selected, false, colorReferences)) && <p className="detail">{`No ${selected.label} readings on this page yet. New readings will appear after the Pi uploads again.`}</p>}
+        {selected.key !== "rgb" && !historyRows.some((row) => valueList(row, selected, false)) && <p className="detail">{`No ${selected.label} readings on this page yet. New readings will appear after the Pi uploads again.`}</p>}
         {selected.key === "rgb" && <p className="detail">{channels.map((channel, i) =>
           <span key={channel} style={{ color: channelColors[i], marginRight: "1em" }}>{channel}</span>)}</p>}
-        <Trend points={historyRows} metric={selected} raw={chartUsesRaw} bars={false} colorReferences={colorReferences} />
-        <Trend points={historyRows} metric={selected} raw={chartUsesRaw} bars colorReferences={colorReferences} />
+        <Trend points={historyRows} metric={selected} raw={chartUsesRaw} bars={false} />
+        <Trend points={historyRows} metric={selected} raw={chartUsesRaw} bars />
       </section>
       <section className="panel results">
         <h2>Device-reported screening</h2>
@@ -230,9 +213,8 @@ export default function SensorMonitor() {
           <div><dt>Acidity</dt><dd>{output?.acidity ?? "—"}</dd></div>
           <div><dt>Device-reported expected color</dt><dd>{output?.expectedColor && <span className="swatch" aria-hidden="true" style={{ backgroundColor: output.expectedColor.hex }} />}{output?.expectedColor?.label ?? "—"}</dd></div>
           <div><dt>Measured indicator RGB</dt><dd><ReadingColor rgb={rgb} /></dd></div>
-          <div><dt>Device-reported candidate</dt><dd>{output?.identity?.label ?? "—"}</dd></div>
+          <div><dt>Selected compound</dt><dd>{compound}</dd></div>
         </dl>
-        {output?.identity && <p className="detail">{output.identity.reason}{output.identity.score != null ? ` · ${Math.round(output.identity.score * 100)}% model score` : ""}</p>}
       </section>
     </div>
 
@@ -245,16 +227,15 @@ export default function SensorMonitor() {
       <p className="detail">{archive.length ? `History page ${archive.length + 1}` : "Latest readings · Refreshes automatically"}</p>
       {historyError && <p role="alert">{historyError}</p>}
       {historyRows.length ? <div className="table-wrap" tabIndex={0} role="region" aria-label="Recent sensor readings">
-        <table><thead><tr><th scope="col">Time</th><th scope="col">Device</th><th scope="col">pH (Pi)</th><th scope="col">pH from color</th><th scope="col">Measured RGB</th><th scope="col">Temp, °C</th><th scope="col">Color R / G / B, Hz</th><th scope="col">Acidity / state</th><th scope="col">Expected color</th><th scope="col">Device-reported candidate</th></tr></thead><tbody>
+        <table><thead><tr><th scope="col">Time</th><th scope="col">Device</th><th scope="col">pH</th><th scope="col">Measured RGB</th><th scope="col">Temp, °C</th><th scope="col">Color R / G / B, Hz</th><th scope="col">Acidity / state</th><th scope="col">Expected color</th><th scope="col">Selected compound</th></tr></thead><tbody>
           {historyRows.map((row) => <tr key={`${row.deviceId}-${row.eventId}`}>
-            <td>{new Date(row.measuredAt).toLocaleString()}</td><td>{row.deviceId}</td><td>{row.sensors?.ph != null ? metricValue(row.sensors.ph, 2) : row.sensors?.raw?.phVoltage != null ? "Needs calibration" : "—"}</td>
-            <td>{estimateColorPh(row.sensors?.raw?.colorHz, colorReferences)?.ph != null ? metricValue(estimateColorPh(row.sensors.raw.colorHz, colorReferences).ph, 2) : "—"}</td>
+            <td>{new Date(row.measuredAt).toLocaleString()}</td><td>{row.deviceId}</td><td>{isBlueHighest(row) ? "4–4.5" : row.sensors?.ph != null ? metricValue(row.sensors.ph, 2) : "—"}</td>
             <td><ReadingColor rgb={row.sensors?.rgb} /></td>
             <td>{row.sensors?.tempC != null ? metricValue(row.sensors.tempC, 1) : row.sensors?.raw?.ntcVoltage != null ? "Needs calibration" : "—"}</td>
             <td>{row.sensors?.raw?.colorHz?.join(" / ") ?? "—"}</td>
             <td>{row.outputs?.acidity ?? (row.state === "estimated" ? "Scaled estimate" : row.state === "calibrating" ? "No converted reading" : row.state === "sensor_error" ? "Sensor error" : "—")}</td>
             <td>{row.outputs?.expectedColor?.label ?? "—"}</td>
-            <td>{row.outputs?.identity?.label ?? "—"}</td>
+            <td>{selectedCompound(row, row.outputs?.identity?.label)}</td>
           </tr>)}
         </tbody></table>
       </div> : <p className="detail">No readings available.</p>}
